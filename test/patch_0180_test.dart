@@ -42,7 +42,7 @@ void main() {
   testWidgets('label splash memakai nama baru', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: SplashScreen()));
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('AVOREA POS · BY WEBTALES STUDIO'), findsOneWidget);
+    expect(find.text('AVOREA POS'), findsOneWidget);
     await tester.pump(const Duration(seconds: 2));
   });
 

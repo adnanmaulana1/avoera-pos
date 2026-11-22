@@ -2762,7 +2762,7 @@ class _PhoneDrawer extends StatelessWidget {
             const Spacer(),
             Padding(
               padding: const EdgeInsets.all(AppSpacing.xl),
-              child: Text('$appName v$appVersion · by $appStudio', style: AppText.caption.copyWith(color: AppColors.muted)),
+              child: Text('$appName v$appVersion', style: AppText.caption.copyWith(color: AppColors.muted)),
             ),
           ],
         ),
@@ -2897,7 +2897,7 @@ class _SideBar extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.all(AppSpacing.xl),
-            child: Text('Data tersimpan di perangkat ini.\n\n$appName v$appVersion · by $appStudio', style: AppText.caption.copyWith(color: AppColors.muted)),
+            child: Text('Data tersimpan di perangkat ini.\n\n$appName v$appVersion', style: AppText.caption.copyWith(color: AppColors.muted)),
           ),
         ],
       ),

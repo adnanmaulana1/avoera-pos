@@ -228,11 +228,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Info Aplikasi'));
     await tester.pumpAndSettle();
-    expect(find.text('by Webtales Studio'), findsOneWidget);
-    expect(find.descendant(of: find.byType(Dialog), matching: find.text('Versi 0.24.0')), findsOneWidget);
+    // Sejak v0.25.0 nama studio tidak tampil lagi di aplikasi.
+    expect(find.textContaining('Webtales'), findsNothing, reason: 'Nama studio tidak boleh tampil');
+    expect(find.descendant(of: find.byType(Dialog), matching: find.text('Versi 0.25.0')), findsOneWidget);
     await tester.tap(find.text('Tutup'));
     await tester.pumpAndSettle();
-    expect(find.text('by Webtales Studio'), findsNothing, reason: 'Popup harus tertutup');
+    expect(find.byType(Dialog), findsNothing, reason: 'Popup harus tertutup');
   });
 
   testWidgets('Audit: data CRUD tetap ada sesudah aplikasi dibuka ulang', (tester) async {
