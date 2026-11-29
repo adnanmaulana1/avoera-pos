@@ -26,6 +26,8 @@ class HppMarginScreen extends StatefulWidget {
     required this.targetMargin,
     required this.onSimpanPengaturan,
     required this.onUbahHarga,
+    this.onAturResep,
+    this.onBukaResep,
   });
 
   final List<MenuItem> menus;
@@ -37,6 +39,17 @@ class HppMarginScreen extends StatefulWidget {
   final int targetMargin;
   final void Function(int batasTipis, int batasCukup, int targetMargin) onSimpanPengaturan;
   final void Function(MenuItem menu, int hargaBaru) onUbahHarga;
+
+  /// Buka editor menu (bagian resep) untuk satu menu —
+  /// tombol 'Atur Resep' pada menu yang belum punya resep
+  /// (v0.26.1, diminta Adnan dari tangkapan layar: semua
+  /// menunya belum ada resep dan tidak ada jalan langsung
+  /// mengisinya dari sini). Null = tombol tidak tampil.
+  final void Function(MenuItem menu)? onAturResep;
+
+  /// Buka halaman Resep Menu (daftar semua menu + status
+  /// resepnya). Null = tombol tidak tampil.
+  final VoidCallback? onBukaResep;
 
   @override
   State<HppMarginScreen> createState() => _HppMarginScreenState();
@@ -186,7 +199,16 @@ class _HppMarginScreenState extends State<HppMarginScreen> {
           ),
         if (belum.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.xl),
-          const JudulSeksi(ikon: Ikon.error_outline, teks: 'Belum bisa dihitung'),
+          Row(
+            children: [
+              const Expanded(child: JudulSeksi(ikon: Ikon.error_outline, teks: 'Belum bisa dihitung')),
+              if (widget.onBukaResep != null)
+                TextButton(
+                  onPressed: widget.onBukaResep,
+                  child: const Text('Halaman Resep'),
+                ),
+            ],
+          ),
           const SizedBox(height: AppSpacing.md),
           AppCard(
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.xs),
@@ -207,10 +229,16 @@ class _HppMarginScreenState extends State<HppMarginScreen> {
                             ],
                           ),
                         ),
-                        StatusChip(
-                          label: belum[i].status == StatusMargin.tanpaResep ? 'Belum ada resep' : 'Harga bahan belum diisi',
-                          color: belum[i].status == StatusMargin.tanpaResep ? AppColors.muted : AppColors.warning,
-                        ),
+                        if (belum[i].status == StatusMargin.tanpaResep && widget.onAturResep != null)
+                          TextButton(
+                            onPressed: () => widget.onAturResep!(belum[i].menu),
+                            child: const Text('Atur Resep'),
+                          )
+                        else
+                          StatusChip(
+                            label: belum[i].status == StatusMargin.tanpaResep ? 'Belum ada resep' : 'Harga bahan belum diisi',
+                            color: belum[i].status == StatusMargin.tanpaResep ? AppColors.muted : AppColors.warning,
+                          ),
                       ],
                     ),
                   ),
@@ -407,6 +435,7 @@ class _HppMarginScreenState extends State<HppMarginScreen> {
       batasTipis: widget.batasTipis,
       batasCukup: widget.batasCukup,
       onUbahHarga: widget.onUbahHarga,
+      onAturResep: widget.onAturResep,
     );
   }
 
@@ -601,6 +630,7 @@ void showDetailMarginSheet(
   required int batasTipis,
   required int batasCukup,
   required void Function(MenuItem menu, int hargaBaru) onUbahHarga,
+  void Function(MenuItem menu)? onAturResep,
 }) {
   final menu = margin.menu;
   final terhitung = margin.status == StatusMargin.terhitung;
@@ -637,13 +667,25 @@ void showDetailMarginSheet(
             BarisNilai(label: 'Margin sekarang', nilai: terhitung ? teksPersen(margin.persen) : 'Belum bisa dihitung'),
             const SizedBox(height: AppSpacing.lg),
             const FormLabel('Rincian bahan'),
-            if (!terhitung)
+            if (!terhitung) ...[
               Text(
                 margin.status == StatusMargin.tanpaResep
-                    ? 'Menu ini belum punya resep. Isi resepnya dari Produk, ketuk menu ini, lalu atur Resep & HPP-nya — sesudah itu marginnya bisa dihitung di sini.'
+                    ? 'Menu ini belum punya resep — jadi HPP & marginnya belum bisa dihitung. Isi resepnya lewat tombol di bawah.'
                     : 'Resepnya ada, tapi ada harga beli bahan yang belum diisi. Lengkapi harga bahan dari Stok Bahan supaya HPP terbaca.',
                 style: AppText.body.copyWith(color: AppColors.muted),
-              )
+              ),
+              if (margin.status == StatusMargin.tanpaResep && onAturResep != null) ...[
+                const SizedBox(height: AppSpacing.lg),
+                PrimaryButton(
+                  label: 'Atur Resep',
+                  icon: Ikon.restaurant_menu_outlined,
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    onAturResep(menu);
+                  },
+                ),
+              ],
+            ]
             else ...[
               for (final e in kebutuhan.entries)
                 BarisNilai(

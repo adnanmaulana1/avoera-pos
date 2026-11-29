@@ -25,6 +25,7 @@ import 'screens/dapur_screen.dart';
 import 'screens/laporan_screen.dart';
 import 'screens/stok_screen.dart';
 import 'screens/pengaturan_screen.dart';
+import 'screens/resep_screen.dart';
 import 'screens/kelola_menu_screen.dart';
 import 'screens/kelola_meja_screen.dart';
 import 'screens/kelola_stok_screen.dart';
@@ -1526,6 +1527,32 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     });
   }
 
+  /// Buka editor menu langsung (termasuk bagian resepnya) —
+  /// editor yang sama dengan yang dibuka dari Produk.
+  /// Dipakai tombol Atur Resep di menu HPP & Margin
+  /// (v0.26.1) dan halaman Resep Menu.
+  Future<void> _bukaEditorMenuLangsung(MenuItem m) async {
+    await showMenuEditor(
+      context,
+      initial: m,
+      onAdd: _addMenu,
+      onChanged: _menuChanged,
+      onDelete: _deleteMenu,
+      ingredients: _ingredients,
+      allMenus: _menus,
+      kategoriList: _kategoriEfektif,
+    );
+  }
+
+  /// Halaman Resep Menu: daftar semua menu + status
+  /// resepnya — halaman yang sama dengan yang dibuka dari
+  /// Produk → Resep & HPP, kini juga dari HPP & Margin.
+  void _bukaHalamanResep() => Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => ResepScreen(menus: _menus, ingredients: _ingredients, onEditMenu: _bukaEditorMenuLangsung),
+        ),
+      );
+
   /// Ganti harga jual menu dari lembar rincian HPP & Margin
   /// (v0.26.0): harga adalah kolom menu biasa — disimpan &
   /// disinkronkan lewat jalur perubahan menu yang sama
@@ -2459,6 +2486,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         targetMargin: _settings.targetMargin,
         onSimpanPengaturan: _simpanPengaturanMargin,
         onUbahHarga: _ubahHargaDariMargin,
+        onAturResep: _bukaEditorMenuLangsung,
+        onBukaResep: _bukaHalamanResep,
       ),
     ];
 
