@@ -43,6 +43,7 @@ import 'screens/pembelian_screen.dart';
 import 'screens/hutang_screen.dart';
 import 'screens/promo_screen.dart';
 import 'screens/margin_tipis_screen.dart';
+import 'screens/hpp_margin_screen.dart';
 import 'screens/pengunjung_screen.dart';
 import 'screens/sesi_kasir_screen.dart';
 import 'screens/struk_screen.dart';
@@ -225,6 +226,7 @@ const _navItems = <_NavItem>[
   _NavItem('Laporan', Ikon.bar_chart_outlined, Ikon.bar_chart),
   _NavItem('Stok Bahan', Ikon.inventory_outlined, Ikon.inventory),
   _NavItem('Pengaturan', Ikon.settings_outlined, Ikon.settings),
+  _NavItem('HPP & Margin', Ikon.percent_outlined, Ikon.percent_outlined),
 ];
 
 class HomeShell extends StatefulWidget {
@@ -1268,6 +1270,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             transactions: _transactions,
             branchId: _settings.activeBranchId,
             branchName: _settings.activeBranch.name,
+            batasTipis: _settings.batasMarginTipis,
+            batasCukup: _settings.batasMarginCukup,
           ),
         ),
       );
@@ -1511,6 +1515,30 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           });
         },
       );
+
+  /// Simpan ambang margin dari menu HPP & Margin (v0.26.0).
+  void _simpanPengaturanMargin(int batasTipis, int batasCukup, int targetMargin) {
+    _tandaiKotor('settings');
+    _settingChanged(() {
+      _settings.batasMarginTipis = batasTipis;
+      _settings.batasMarginCukup = batasCukup;
+      _settings.targetMargin = targetMargin;
+    });
+  }
+
+  /// Ganti harga jual menu dari lembar rincian HPP & Margin
+  /// (v0.26.0): harga adalah kolom menu biasa — disimpan &
+  /// disinkronkan lewat jalur perubahan menu yang sama
+  /// seperti editor Produk.
+  void _ubahHargaDariMargin(MenuItem menu, int hargaBaru) {
+    final m = _menus.where((x) => x.id == menu.id).firstOrNull;
+    if (m == null || hargaBaru <= 0 || m.price == hargaBaru) return;
+    m.price = hargaBaru;
+    _menuChanged();
+    if (mounted) {
+      tampilToast(context, 'Harga ${m.name} diganti jadi ${rupiah(hargaBaru)}.', icon: Ikon.sell_outlined);
+    }
+  }
 
   /// Hapus cabang (v0.24.0, diminta Adnan): cabang dibuang
   /// dari daftar + id-nya dicatat di penanda hapus
@@ -2417,6 +2445,20 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         statusPrinter: _desainStruk.printerSiap ? (_desainStruk.namaPrinter.isEmpty ? 'Terhubung' : _desainStruk.namaPrinter) : 'Belum diatur',
         onOpenStruk: _openDesainStruk,
         onResetTotal: _resetTotal,
+      ),
+      // Menu khusus HPP & Margin (v0.26.0): halaman utama
+      // kesembilan — masuk sidebar tablet & drawer HP lewat
+      // daftar navigasi, bukan bar bawah.
+      HppMarginScreen(
+        menus: _menus,
+        ingredients: _ingredients,
+        transactions: _transactions,
+        branchId: _settings.activeBranchId,
+        batasTipis: _settings.batasMarginTipis,
+        batasCukup: _settings.batasMarginCukup,
+        targetMargin: _settings.targetMargin,
+        onSimpanPengaturan: _simpanPengaturanMargin,
+        onUbahHarga: _ubahHargaDariMargin,
       ),
     ];
 

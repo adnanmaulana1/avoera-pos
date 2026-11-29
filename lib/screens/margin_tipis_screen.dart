@@ -22,6 +22,8 @@ class MarginTipisScreen extends StatefulWidget {
     required this.transactions,
     required this.branchId,
     required this.branchName,
+    this.batasTipis = 15,
+    this.batasCukup = 30,
   });
 
   final List<MenuItem> menus;
@@ -29,6 +31,11 @@ class MarginTipisScreen extends StatefulWidget {
   final List<TxRecord> transactions;
   final String branchId;
   final String branchName;
+
+  /// Ambang kelas margin dari pengaturan pengguna (v0.26.0);
+  /// bawaan 15/30 seperti sebelum fitur pengaturan ada.
+  final int batasTipis;
+  final int batasCukup;
 
   @override
   State<MarginTipisScreen> createState() => _MarginTipisScreenState();
@@ -44,7 +51,7 @@ String teksPersen(double v) {
 class _MarginTipisScreenState extends State<MarginTipisScreen> {
   RentangPeriode _rentang = rentangBulanIni();
 
-  Color _warnaPersen(double persen) => persen < 15 ? AppColors.danger : (persen < 30 ? AppColors.warning : AppColors.accentDark);
+  Color _warnaPersen(double persen) => persen < widget.batasTipis ? AppColors.danger : (persen < widget.batasCukup ? AppColors.warning : AppColors.accentDark);
 
   @override
   Widget build(BuildContext context) {
@@ -165,7 +172,7 @@ class _MarginTipisScreenState extends State<MarginTipisScreen> {
           ],
           const SizedBox(height: AppSpacing.lg),
           Text(
-            'Catatan: margin dihitung dari resep & harga beli bahan SAAT INI, bukan saat transaksi terjadi. Merah di bawah 15%, kuning di bawah 30%. Menu paket dihitung dari HPP komponen-komponennya.',
+            'Catatan: margin dihitung dari resep & harga beli bahan SAAT INI, bukan saat transaksi terjadi. Merah di bawah ${widget.batasTipis}%, kuning di bawah ${widget.batasCukup}% — ambang bisa diatur di menu HPP & Margin. Menu paket dihitung dari HPP komponen-komponennya.',
             style: AppText.caption.copyWith(color: AppColors.muted),
           ),
         ],

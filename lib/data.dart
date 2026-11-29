@@ -4,13 +4,13 @@ import 'package:avoera_pos/ikon.dart';
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.25.0';
+const appVersion = '0.26.0';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 66;
+const appBuild = 67;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -20,6 +20,9 @@ class AppSettings {
     this.businessPhone = '0812-3456-7890',
     this.servicePercent = 5,
     this.taxPercent = 10,
+    this.batasMarginTipis = 15,
+    this.batasMarginCukup = 30,
+    this.targetMargin = 40,
     this.tablesEnabled = true,
     this.kitchenEnabled = true,
     List<Branch>? branches,
@@ -45,6 +48,15 @@ class AppSettings {
   String businessAddress;
   String businessPhone;
   int servicePercent;
+
+  /// Ambang kelas margin untuk menu HPP & Margin (v0.26.0):
+  /// margin di bawah [batasMarginTipis] = Tipis, di bawah
+  /// [batasMarginCukup] = Cukup, selebihnya Tebal.
+  /// [targetMargin] = target persen untuk saran harga.
+  /// Ketiganya bisa diatur pengguna dan ikut sinkron.
+  int batasMarginTipis;
+  int batasMarginCukup;
+  int targetMargin;
   int taxPercent;
 
   /// Meja TIDAK wajib (permintaan Adnan 2026-11-14): kedai tanpa
@@ -114,6 +126,9 @@ class AppSettings {
         'businessAddress': businessAddress,
         'businessPhone': businessPhone,
         'servicePercent': servicePercent,
+        'batasMarginTipis': batasMarginTipis,
+        'batasMarginCukup': batasMarginCukup,
+        'targetMargin': targetMargin,
         'taxPercent': taxPercent,
         'tablesEnabled': tablesEnabled,
         'kitchenEnabled': kitchenEnabled,
@@ -138,6 +153,9 @@ class AppSettings {
         businessAddress: j['businessAddress'] as String? ?? '',
         businessPhone: j['businessPhone'] as String? ?? '',
         servicePercent: (j['servicePercent'] as num?)?.toInt() ?? 5,
+        batasMarginTipis: (j['batasMarginTipis'] as num?)?.toInt() ?? 15,
+        batasMarginCukup: (j['batasMarginCukup'] as num?)?.toInt() ?? 30,
+        targetMargin: (j['targetMargin'] as num?)?.toInt() ?? 40,
         taxPercent: (j['taxPercent'] as num?)?.toInt() ?? 10,
         // Data lama belum punya kunci ini → meja tetap aktif.
         tablesEnabled: j['tablesEnabled'] as bool? ?? true,
@@ -901,6 +919,80 @@ List<MarginMenu> hitungMarginMenu({required List<MenuItem> menus, required List<
     return a.menu.name.compareTo(b.menu.name);
   });
   return hasil;
+}
+
+/// Kelas margin menurut ambang yang diatur pengguna
+/// (menu HPP & Margin, v0.26.0).
+enum KelasMargin { tipis, cukup, tebal }
+
+KelasMargin kelasMargin(double persen, {int batasTipis = 15, int batasCukup = 30}) {
+  if (persen < batasTipis) return KelasMargin.tipis;
+  if (persen < batasCukup) return KelasMargin.cukup;
+  return KelasMargin.tebal;
+}
+
+/// Harga jual yang memberi margin [targetPersen] dari HPP,
+/// dibulatkan KE ATAS ke kelipatan Rp500 terdekat (harga
+/// jual di lapangan selalu angka bulat). HPP 0 → 0 (belum
+/// bisa dihitung). Target dijaga 1–90 supaya masuk akal.
+int hargaUntukMargin(int hpp, int targetPersen) {
+  if (hpp <= 0) return 0;
+  final t = targetPersen.clamp(1, 90);
+  final mentah = hpp / (1 - t / 100);
+  return (mentah / 500).ceil() * 500;
+}
+
+/// Satu baris hasil simulasi margin: menu + HPP & harga
+/// SESUDAH perubahan persen diterapkan. [persenBaru] null
+/// bila menu belum bisa dihitung (tanpa resep / HPP 0).
+class SimulasiMenu {
+  const SimulasiMenu({required this.menu, required this.hppBaru, required this.hargaBaru, required this.persenBaru});
+  final MenuItem menu;
+  final int hppBaru;
+  final int hargaBaru;
+  final double? persenBaru;
+}
+
+/// Hasil simulasi global menu HPP & Margin: harga jual
+/// digeser [persenHarga] persen dan harga bahan digeser
+/// [persenBahan] persen, TANPA mengubah data apa pun.
+/// Agregat hanya menghitung menu yang marginnya terhitung.
+class HasilSimulasi {
+  const HasilSimulasi({required this.perMenu, required this.rataRataPersen, required this.jumlahTipis});
+  final List<SimulasiMenu> perMenu;
+  final double rataRataPersen;
+  final int jumlahTipis;
+}
+
+HasilSimulasi simulasiMargin({
+  required List<MenuItem> menus,
+  required List<Ingredient> ingredients,
+  required int persenHarga,
+  required int persenBahan,
+  int batasTipis = 15,
+}) {
+  final dasar = hitungMarginMenu(menus: menus, ingredients: ingredients);
+  final perMenu = <SimulasiMenu>[];
+  var jumlahPersen = 0.0;
+  var terhitung = 0;
+  var tipis = 0;
+  for (final m in dasar) {
+    final hppBaru = (m.hpp * (100 + persenBahan) / 100).round();
+    final hargaBaru = (m.menu.price * (100 + persenHarga) / 100).round();
+    double? persenBaru;
+    if (m.status == StatusMargin.terhitung && hargaBaru > 0) {
+      persenBaru = (hargaBaru - hppBaru) / hargaBaru * 100;
+      jumlahPersen += persenBaru;
+      terhitung++;
+      if (persenBaru < batasTipis) tipis++;
+    }
+    perMenu.add(SimulasiMenu(menu: m.menu, hppBaru: hppBaru, hargaBaru: hargaBaru, persenBaru: persenBaru));
+  }
+  return HasilSimulasi(
+    perMenu: perMenu,
+    rataRataPersen: terhitung == 0 ? 0 : jumlahPersen / terhitung,
+    jumlahTipis: tipis,
+  );
 }
 
 /// Jumlah terjual per NAMA menu dari rincian transaksi Lunas
