@@ -4,13 +4,13 @@ import 'package:avoera_pos/ikon.dart';
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.26.1';
+const appVersion = '0.27.0';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 68;
+const appBuild = 69;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -1217,6 +1217,19 @@ RingkasanSesi ringkasSesi({
 /// daftar ini dari data lama tetap tampil apa adanya).
 const kategoriPengeluaran = ['Sewa', 'Gaji', 'Listrik & Air', 'Bahan Tambahan', 'Kemasan', 'Transport', 'Perawatan', 'Lainnya'];
 
+/// Kategori pengeluaran menurut KELOMPOKNYA (v0.27.0,
+/// diminta Adnan: pengeluaran terbagi dua) — 'bahan' untuk
+/// bahan baku yang ikut HPP, 'operasional' untuk biaya
+/// jalan usaha. Formulir menawarkan kategori sesuai
+/// kelompok yang dipilih.
+const kategoriPengeluaranBahan = ['Bahan Baku', 'Bahan Tambahan', 'Kemasan', 'Gas & Es', 'Lainnya'];
+const kategoriPengeluaranOperasional = ['Sewa', 'Gaji', 'Listrik & Air', 'Transport', 'Perawatan', 'Promosi', 'Lainnya'];
+
+/// Kelompok pengeluaran untuk data LAMA (sebelum kolom
+/// kelompok ada): kategori bahan yang dikenal masuk
+/// 'bahan', sisanya 'operasional'.
+String kelompokPengeluaranLama(String kategori) => (kategori == 'Bahan Baku' || kategori == 'Bahan Tambahan' || kategori == 'Kemasan') ? 'bahan' : 'operasional';
+
 /// Satu catatan pengeluaran operasional (fitur Laporan Laba
 /// Rugi, diminta Adnan 2026-11-16): sewa, gaji, listrik, dll —
 /// uang keluar di LUAR pembelian bahan lewat kasir. Tersimpan
@@ -1230,6 +1243,7 @@ class Pengeluaran {
     this.keterangan = '',
     required this.jumlah,
     this.branchId = '',
+    this.kelompok = 'operasional',
   }) : id = id ?? 'p${DateTime.now().microsecondsSinceEpoch}';
 
   final String id;
@@ -1241,13 +1255,18 @@ class Pengeluaran {
   final int jumlah;
   final String branchId;
 
-  Pengeluaran salin({DateTime? tanggal, String? kategori, String? keterangan, int? jumlah, String? branchId}) => Pengeluaran(
+  /// Kelompok pengeluaran (v0.27.0): 'bahan' = bahan baku
+  /// (ikut HPP), 'operasional' = biaya jalan usaha.
+  final String kelompok;
+
+  Pengeluaran salin({DateTime? tanggal, String? kategori, String? keterangan, int? jumlah, String? branchId, String? kelompok}) => Pengeluaran(
         id: id,
         tanggal: tanggal ?? this.tanggal,
         kategori: kategori ?? this.kategori,
         keterangan: keterangan ?? this.keterangan,
         jumlah: jumlah ?? this.jumlah,
         branchId: branchId ?? this.branchId,
+        kelompok: kelompok ?? this.kelompok,
       );
 
   Map<String, dynamic> toJson() => {
@@ -1257,12 +1276,62 @@ class Pengeluaran {
         'keterangan': keterangan,
         'jumlah': jumlah,
         'branchId': branchId,
+        'kelompok': kelompok,
       };
 
   factory Pengeluaran.fromJson(Map<String, dynamic> j) => Pengeluaran(
         id: j['id'] as String? ?? '',
         tanggal: DateTime.tryParse(j['tanggal'] as String? ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
         kategori: j['kategori'] as String? ?? 'Lainnya',
+        keterangan: j['keterangan'] as String? ?? '',
+        jumlah: (j['jumlah'] as num?)?.toInt() ?? 0,
+        branchId: j['branchId'] as String? ?? '',
+        kelompok: j['kelompok'] as String? ?? kelompokPengeluaranLama(j['kategori'] as String? ?? ''),
+      );
+}
+
+/// Satu catatan pemasukan SELAIN penjualan kasir (v0.27.0,
+/// diminta Adnan bersama pembagian pengeluaran bahan baku
+/// vs operasional): modal masuk, pendapatan lain-lain, dll.
+/// Penjualan TIDAK dicatat di sini — penjualan terbaca
+/// otomatis dari transaksi kasir. Tersimpan lokal + ikut
+/// sinkron lewat blob ekstra, tercatat per cabang.
+class Pemasukan {
+  Pemasukan({
+    String? id,
+    required this.tanggal,
+    this.keterangan = '',
+    required this.jumlah,
+    this.branchId = '',
+  }) : id = id ?? 'i${DateTime.now().microsecondsSinceEpoch}';
+
+  final String id;
+  final DateTime tanggal;
+  final String keterangan;
+
+  /// Jumlah masuk (Rp, selalu positif).
+  final int jumlah;
+  final String branchId;
+
+  Pemasukan salin({DateTime? tanggal, String? keterangan, int? jumlah, String? branchId}) => Pemasukan(
+        id: id,
+        tanggal: tanggal ?? this.tanggal,
+        keterangan: keterangan ?? this.keterangan,
+        jumlah: jumlah ?? this.jumlah,
+        branchId: branchId ?? this.branchId,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'tanggal': tanggal.toIso8601String(),
+        'keterangan': keterangan,
+        'jumlah': jumlah,
+        'branchId': branchId,
+      };
+
+  factory Pemasukan.fromJson(Map<String, dynamic> j) => Pemasukan(
+        id: j['id'] as String? ?? '',
+        tanggal: DateTime.tryParse(j['tanggal'] as String? ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
         keterangan: j['keterangan'] as String? ?? '',
         jumlah: (j['jumlah'] as num?)?.toInt() ?? 0,
         branchId: j['branchId'] as String? ?? '',
@@ -1285,6 +1354,9 @@ class HasilLabaRugi {
     required this.rincianBiaya,
     required this.barisTakDikenal,
     required this.adaTxTanpaRincian,
+    this.pendapatanLain = 0,
+    this.biayaBahan = 0,
+    this.biayaOperasional = 0,
   });
 
   final int pendapatan;
@@ -1292,13 +1364,22 @@ class HasilLabaRugi {
   final int hpp;
   final int totalBiaya;
 
+  /// Pemasukan selain penjualan dalam periode (v0.27.0).
+  final int pendapatanLain;
+
+  /// Total pengeluaran kelompok bahan baku (v0.27.0).
+  final int biayaBahan;
+
+  /// Total pengeluaran kelompok operasional (v0.27.0).
+  final int biayaOperasional;
+
   /// (kategori, total) terurut terbesar dulu.
   final List<(String, int)> rincianBiaya;
   final int barisTakDikenal;
   final bool adaTxTanpaRincian;
 
   int get labaKotor => pendapatan - hpp;
-  int get labaBersih => labaKotor - totalBiaya;
+  int get labaBersih => labaKotor + pendapatanLain - totalBiaya;
 
   /// Margin laba kotor terhadap pendapatan (0..1); 0 bila
   /// belum ada pendapatan.
@@ -1317,6 +1398,7 @@ HasilLabaRugi hitungLabaRugi({
   required String branchId,
   required DateTime dari,
   required DateTime sampai,
+  List<Pemasukan> pemasukan = const [],
 }) {
   final awal = DateTime(dari.year, dari.month, dari.day);
   final akhir = DateTime(sampai.year, sampai.month, sampai.day).add(const Duration(days: 1));
@@ -1352,13 +1434,26 @@ HasilLabaRugi hitungLabaRugi({
   }
 
   var totalBiaya = 0;
+  var biayaBahan = 0;
+  var biayaOperasional = 0;
   final perKategori = <String, int>{};
   for (final e in expenses) {
     if (!diCabang(e.branchId) || !diRentang(e.tanggal)) continue;
     totalBiaya += e.jumlah;
+    if (e.kelompok == 'bahan') {
+      biayaBahan += e.jumlah;
+    } else {
+      biayaOperasional += e.jumlah;
+    }
     perKategori[e.kategori] = (perKategori[e.kategori] ?? 0) + e.jumlah;
   }
   final rincian = perKategori.entries.map((e) => (e.key, e.value)).toList()..sort((a, b) => b.$2.compareTo(a.$2));
+
+  var pendapatanLain = 0;
+  for (final p in pemasukan) {
+    if (!diCabang(p.branchId) || !diRentang(p.tanggal)) continue;
+    pendapatanLain += p.jumlah;
+  }
 
   return HasilLabaRugi(
     pendapatan: pendapatan,
@@ -1368,6 +1463,9 @@ HasilLabaRugi hitungLabaRugi({
     rincianBiaya: rincian,
     barisTakDikenal: takDikenal,
     adaTxTanpaRincian: adaTxLama,
+    pendapatanLain: pendapatanLain,
+    biayaBahan: biayaBahan,
+    biayaOperasional: biayaOperasional,
   );
 }
 
@@ -1698,6 +1796,7 @@ class HasilArusKas {
     required this.rincianBiaya,
     required this.bayarHutang,
     required this.saldoAwal,
+    this.pemasukanLain = 0,
   });
 
   final int masukTunai;
@@ -1709,7 +1808,10 @@ class HasilArusKas {
   final int bayarHutang;
   final int saldoAwal;
 
-  int get totalMasuk => masukTunai + masukQris + hutangBaru;
+  /// Pemasukan selain penjualan & hutang (v0.27.0).
+  final int pemasukanLain;
+
+  int get totalMasuk => masukTunai + masukQris + hutangBaru + pemasukanLain;
   int get totalKeluar => pembelianBahan + biayaOperasional + bayarHutang;
   int get arusBersih => totalMasuk - totalKeluar;
   int get saldoAkhir => saldoAwal + arusBersih;
@@ -1724,6 +1826,7 @@ HasilArusKas hitungArusKas({
   required String branchId,
   required DateTime dari,
   required DateTime sampai,
+  List<Pemasukan> pemasukan = const [],
 }) {
   final awal = DateTime(dari.year, dari.month, dari.day);
   final akhir = DateTime(sampai.year, sampai.month, sampai.day).add(const Duration(days: 1));
@@ -1735,10 +1838,10 @@ HasilArusKas hitungArusKas({
     return (m.jumlah * harga).round();
   }
 
-  /// (tunai, qris, hutangBaru, pembelian, biaya, bayarHutang)
-  /// untuk catatan yang tanggalnya lolos [uji].
-  (int, int, int, int, int, int) jumlahkan(bool Function(DateTime) uji) {
-    var tunai = 0, qris = 0, hBaru = 0, beli = 0, biaya = 0, bayar = 0;
+  /// (tunai, qris, hutangBaru, pembelian, biaya, bayarHutang,
+  /// pemasukanLain) untuk catatan yang tanggalnya lolos [uji].
+  (int, int, int, int, int, int, int) jumlahkan(bool Function(DateTime) uji) {
+    var tunai = 0, qris = 0, hBaru = 0, beli = 0, biaya = 0, bayar = 0, lain = 0;
     for (final t in transactions) {
       if (t.status != 'Lunas' || !diCabang(t.branchId) || !uji(t.at)) continue;
       if (t.method == 'QRIS') {
@@ -1753,16 +1856,19 @@ HasilArusKas hitungArusKas({
     for (final e in expenses) {
       if (diCabang(e.branchId) && uji(e.tanggal)) biaya += e.jumlah;
     }
+    for (final p in pemasukan) {
+      if (diCabang(p.branchId) && uji(p.tanggal)) lain += p.jumlah;
+    }
     for (final h in hutang) {
       if (!diCabang(h.branchId)) continue;
       if (uji(h.tanggal)) hBaru += h.jumlah;
       if (h.lunas && h.tanggalLunas != null && uji(h.tanggalLunas!)) bayar += h.jumlah;
     }
-    return (tunai, qris, hBaru, beli, biaya, bayar);
+    return (tunai, qris, hBaru, beli, biaya, bayar, lain);
   }
 
-  final (tunai, qris, hBaru, beli, biaya, bayar) = jumlahkan((t) => !t.isBefore(awal) && t.isBefore(akhir));
-  final (aTunai, aQris, aHBaru, aBeli, aBiaya, aBayar) = jumlahkan((t) => t.isBefore(awal));
+  final (tunai, qris, hBaru, beli, biaya, bayar, lain) = jumlahkan((t) => !t.isBefore(awal) && t.isBefore(akhir));
+  final (aTunai, aQris, aHBaru, aBeli, aBiaya, aBayar, aLain) = jumlahkan((t) => t.isBefore(awal));
   final perKategori = <String, int>{};
   for (final e in expenses) {
     if (diCabang(e.branchId) && !e.tanggal.isBefore(awal) && e.tanggal.isBefore(akhir)) {
@@ -1778,7 +1884,8 @@ HasilArusKas hitungArusKas({
     biayaOperasional: biaya,
     rincianBiaya: rincian,
     bayarHutang: bayar,
-    saldoAwal: (aTunai + aQris + aHBaru) - (aBeli + aBiaya + aBayar),
+    saldoAwal: (aTunai + aQris + aHBaru + aLain) - (aBeli + aBiaya + aBayar),
+    pemasukanLain: lain,
   );
 }
 

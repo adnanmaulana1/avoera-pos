@@ -23,6 +23,7 @@ class ArusKasScreen extends StatefulWidget {
     required this.hutang,
     required this.branchId,
     required this.branchName,
+    this.pemasukan = const [],
   });
 
   final List<TxRecord> transactions;
@@ -32,6 +33,9 @@ class ArusKasScreen extends StatefulWidget {
   final List<Hutang> hutang;
   final String branchId;
   final String branchName;
+
+  /// Pemasukan selain penjualan (v0.27.0).
+  final List<Pemasukan> pemasukan;
 
   @override
   State<ArusKasScreen> createState() => _ArusKasScreenState();
@@ -51,6 +55,7 @@ class _ArusKasScreenState extends State<ArusKasScreen> {
       branchId: widget.branchId,
       dari: _rentang.dari,
       sampai: _rentang.sampai,
+      pemasukan: widget.pemasukan,
     );
 
     Future<void> ekspor() {
@@ -109,6 +114,10 @@ class _ArusKasScreenState extends State<ArusKasScreen> {
                 BarisNilai(label: 'Penjualan QRIS', catatan: 'Transaksi QRIS lunas (sebelum biaya di luar aplikasi)', nilai: rupiah(hasil.masukQris)),
                 const GarisTipis(),
                 BarisNilai(label: 'Hutang Baru', catatan: 'Hutang yang dicatat pada periode ini', nilai: rupiah(hasil.hutangBaru)),
+                if (hasil.pemasukanLain > 0) ...[
+                  const GarisTipis(),
+                  BarisNilai(label: 'Pemasukan Lain', catatan: 'Pemasukan selain penjualan & hutang', nilai: rupiah(hasil.pemasukanLain)),
+                ],
                 const GarisTipis(),
                 BarisNilai(label: 'Total Masuk', nilai: rupiah(hasil.totalMasuk), tebal: true),
               ],

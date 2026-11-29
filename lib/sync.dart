@@ -77,6 +77,7 @@ class DataEkstra {
     this.mutasi = const [],
     this.sesi = const [],
     this.dapur = const [],
+    this.pemasukan = const [],
     this.struk,
     this.draft,
   });
@@ -88,10 +89,11 @@ class DataEkstra {
   final List<MutasiStok> mutasi;
   final List<SesiKasir> sesi;
   final List<KitchenOrder> dapur;
+  final List<Pemasukan> pemasukan;
   final DesainStruk? struk;
   final DraftKasir? draft;
 
-  int get jumlah => tables.length + promos.length + expenses.length + hutang.length + mutasi.length + sesi.length + dapur.length;
+  int get jumlah => tables.length + promos.length + expenses.length + hutang.length + mutasi.length + sesi.length + dapur.length + pemasukan.length;
 
   Map<String, dynamic> toJson() => {
         'tables': [for (final t in tables) t.toJson()],
@@ -101,6 +103,7 @@ class DataEkstra {
         'mutasi': [for (final m in mutasi) m.toJson()],
         'sesi': [for (final s in sesi) s.toJson()],
         'dapur': [for (final d in dapur) d.toJson()],
+        'pemasukan': [for (final p in pemasukan) p.toJson()],
         if (struk != null) 'struk': struk!.toJson(),
         if (draft != null) 'draft': draft!.toJson(),
       };
@@ -119,6 +122,7 @@ class DataEkstra {
         mutasi: _daftar(j, 'mutasi', MutasiStok.fromJson),
         sesi: _daftar(j, 'sesi', SesiKasir.fromJson),
         dapur: _daftar(j, 'dapur', KitchenOrder.fromJson),
+        pemasukan: _daftar(j, 'pemasukan', Pemasukan.fromJson),
         struk: j['struk'] is Map ? DesainStruk.fromJson((j['struk'] as Map).cast<String, dynamic>()) : null,
         draft: j['draft'] is Map ? DraftKasir.fromJson((j['draft'] as Map).cast<String, dynamic>()) : null,
       );
@@ -170,6 +174,7 @@ DataEkstra gabungEkstra({
     mutasi: mutasi,
     sesi: per('sesi', lokal.sesi, server.sesi, (s) => s.id),
     dapur: per('dapur', lokal.dapur, server.dapur, (d) => d.id),
+    pemasukan: per('pemasukan', lokal.pemasukan, server.pemasukan, (p) => p.id),
     struk: strukKotor ? (lokal.struk ?? server.struk) : (server.struk ?? lokal.struk),
     draft: draftKotor ? (lokal.draft ?? server.draft) : (server.draft ?? lokal.draft),
   );
@@ -185,6 +190,7 @@ Map<String, Set<String>> dikenalEkstra(DataEkstra g) => {
       'x:mutasi': {for (final m in g.mutasi) m.id},
       'x:sesi': {for (final s in g.sesi) s.id},
       'x:dapur': {for (final d in g.dapur) d.id},
+      'x:pemasukan': {for (final p in g.pemasukan) p.id},
     };
 
 class HasilSinkron {

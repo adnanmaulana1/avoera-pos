@@ -38,6 +38,7 @@ import 'screens/laba_rugi_screen.dart';
 import 'screens/gudang_screen.dart';
 import 'screens/neraca_screen.dart';
 import 'screens/arus_kas_screen.dart';
+import 'screens/kas_screen.dart';
 import 'screens/arus_stok_screen.dart';
 import 'screens/persediaan_screen.dart';
 import 'screens/pembelian_screen.dart';
@@ -295,6 +296,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     'x:mutasi': {},
     'x:sesi': {},
     'x:dapur': {},
+    'x:pemasukan': {},
   };
 
   /// Bendera benda tunggal data ekstra (v0.22.0): true berarti
@@ -321,6 +323,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   // ---------- Pengeluaran operasional (Laba Rugi) ----------
   List<Pengeluaran> _expenses = [];
+
+  // ---------- Pemasukan selain penjualan (v0.27.0) ----------
+  List<Pemasukan> _pemasukan = [];
 
   // ---------- Hutang & Promo (update besar v0.11.0) ----------
   List<Hutang> _hutang = [];
@@ -417,6 +422,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       _notifications = data.notifications;
       _mutasi = data.mutasi;
       _expenses = data.expenses;
+      _pemasukan = data.pemasukan;
       _hutang = data.hutang;
       _promos = data.promos;
       _sesi = data.sesi;
@@ -1134,9 +1140,51 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             onAddExpense: _addExpense,
             onEditExpense: _editExpense,
             onDeleteExpense: _deleteExpense,
+            pemasukan: _pemasukan,
           ),
         ),
       );
+
+  /// Halaman Pemasukan & Pengeluaran (v0.27.0): uang masuk
+  /// (penjualan otomatis + pemasukan lain) dan uang keluar
+  /// yang terbagi bahan baku (HPP) vs operasional.
+  void _openKas() => Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => KasScreen(
+            transactions: _transactions,
+            expenses: _expenses,
+            pemasukan: _pemasukan,
+            mutasi: _mutasi,
+            ingredients: _ingredients,
+            branchId: _settings.activeBranchId,
+            branchName: _settings.activeBranch.name,
+            onAddExpense: _addExpense,
+            onEditExpense: _editExpense,
+            onDeleteExpense: _deleteExpense,
+            onAddPemasukan: _addPemasukan,
+            onEditPemasukan: _editPemasukan,
+            onDeletePemasukan: _deletePemasukan,
+          ),
+        ),
+      );
+
+  void _addPemasukan(Pemasukan p) {
+    setState(() => _pemasukan = [p, ..._pemasukan]);
+    LocalStore.savePemasukan(_pemasukan);
+    _extraBerubah();
+  }
+
+  void _editPemasukan(Pemasukan p) {
+    setState(() => _pemasukan = [for (final x in _pemasukan) x.id == p.id ? p : x]);
+    LocalStore.savePemasukan(_pemasukan);
+    _extraBerubah();
+  }
+
+  void _deletePemasukan(Pemasukan p) {
+    setState(() => _pemasukan = _pemasukan.where((x) => x.id != p.id).toList());
+    LocalStore.savePemasukan(_pemasukan);
+    _extraBerubah();
+  }
 
   void _addExpense(Pengeluaran e) {
     setState(() => _expenses = [e, ..._expenses]);
@@ -1220,6 +1268,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             hutang: _hutang,
             branchId: _settings.activeBranchId,
             branchName: _settings.activeBranch.name,
+            pemasukan: _pemasukan,
           ),
         ),
       );
@@ -1717,6 +1766,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         mutasi: _mutasi,
         sesi: _sesi,
         dapur: _kitchen,
+        pemasukan: _pemasukan,
         struk: _desainStruk,
         draft: _draftSekarang,
       ),
@@ -1807,6 +1857,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           _mutasi = ex.mutasi;
           _sesi = ex.sesi;
           _kitchen = ex.dapur;
+          _pemasukan = ex.pemasukan;
           if (ex.struk != null) _desainStruk = ex.struk!;
           // Meja terpilih disambung ulang ke objek di daftar
           // baru (daftar lama sudah dibuang).
@@ -1858,6 +1909,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         LocalStore.saveHutang(_hutang);
         LocalStore.saveMutasi(_mutasi);
         LocalStore.saveSesi(_sesi);
+        LocalStore.savePemasukan(_pemasukan);
         LocalStore.saveStruk(_desainStruk);
         _tulisDraft();
         // Bagian ekstra terkirim utuh → perubahan lokal untuk
@@ -2404,6 +2456,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onOpenPromo: _openPromo,
         onOpenMarginTipis: _openMarginTipis,
         onOpenPengunjung: _openPengunjung,
+        onOpenKas: _openKas,
       ),
       StokScreen(
         ingredients: _ingredients,

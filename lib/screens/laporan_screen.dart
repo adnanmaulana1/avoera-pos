@@ -30,6 +30,7 @@ class LaporanScreen extends StatelessWidget {
     this.onOpenPromo,
     this.onOpenMarginTipis,
     this.onOpenPengunjung,
+    this.onOpenKas,
   });
 
   final List<TxRecord> transactions;
@@ -51,6 +52,7 @@ class LaporanScreen extends StatelessWidget {
   final VoidCallback? onOpenPromo;
   final VoidCallback? onOpenMarginTipis;
   final VoidCallback? onOpenPengunjung;
+  final VoidCallback? onOpenKas;
 
   @override
   Widget build(BuildContext context) {
@@ -75,6 +77,7 @@ class LaporanScreen extends StatelessWidget {
         (Ikon.trending_up_outlined, 'Laporan Laba Rugi', 'Pendapatan, HPP, biaya operasional & laba bersih per periode.', onOpenLabaRugi),
         (Ikon.scale_outlined, 'Neraca', 'Posisi aset, utang & modal usaha pada tanggal tertentu.', onOpenNeraca),
         (Ikon.payments_outlined, 'Arus Kas', 'Uang masuk & keluar per periode + saldo awal-akhir.', onOpenArusKas),
+        (Ikon.swap_horiz_outlined, 'Pemasukan & Pengeluaran', 'Uang masuk & keluar terbagi bahan baku (HPP) vs operasional.', onOpenKas),
         (Ikon.show_chart_outlined, 'Margin Tipis', 'Menu dengan untung paling tipis dari harga jualnya.', onOpenMarginTipis),
         (Ikon.groups_outlined, 'Laporan Pengunjung', 'Jumlah tamu dari catatan kasir saat pembayaran.', onOpenPengunjung),
       ]),

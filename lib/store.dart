@@ -7,7 +7,7 @@ import 'struk.dart';
 
 /// Data aplikasi yang tersimpan permanen di perangkat.
 class AppData {
-  AppData({required this.menus, required this.tables, required this.ingredients, required this.settings, this.transactions = const [], this.notifications = const [], this.mutasi = const [], this.expenses = const [], this.hutang = const [], this.promos = const [], this.sesi = const [], this.dapur = const []});
+  AppData({required this.menus, required this.tables, required this.ingredients, required this.settings, this.transactions = const [], this.notifications = const [], this.mutasi = const [], this.expenses = const [], this.hutang = const [], this.promos = const [], this.sesi = const [], this.dapur = const [], this.pemasukan = const []});
   final List<MenuItem> menus;
   final List<CafeTable> tables;
   final List<Ingredient> ingredients;
@@ -20,6 +20,7 @@ class AppData {
   final List<Promo> promos;
   final List<SesiKasir> sesi;
   final List<KitchenOrder> dapur;
+  final List<Pemasukan> pemasukan;
 }
 
 /// Tempat simpan lokal (SharedPreferences + JSON).
@@ -40,6 +41,7 @@ class LocalStore {
   static const _kPromos = 'avoera.promos.v1';
   static const _kSesi = 'avoera.sesi.v1';
   static const _kDapur = 'avoera.dapur.v1';
+  static const _kPemasukan = 'avoera.pemasukan.v1';
   static const _kSyncMeta = 'avoera.syncmeta.v1';
   static const _kUpdateMeta = 'avoera.updatemeta.v1';
   static const _kNotifKunci = 'avoera.notifkunci.v1';
@@ -60,6 +62,7 @@ class LocalStore {
         promos: _decodeList(prefs.getString(_kPromos), Promo.fromJson) ?? <Promo>[],
         sesi: _decodeList(prefs.getString(_kSesi), SesiKasir.fromJson) ?? <SesiKasir>[],
         dapur: _decodeList(prefs.getString(_kDapur), KitchenOrder.fromJson) ?? seedKitchenOrders(),
+        pemasukan: _decodeList(prefs.getString(_kPemasukan), Pemasukan.fromJson) ?? <Pemasukan>[],
       );
     } catch (_) {
       // Penyimpanan tidak tersedia (mis. lingkungan tes) → data contoh.
@@ -107,6 +110,7 @@ class LocalStore {
   static Future<void> savePromos(List<Promo> p) => _save(_kPromos, p.map((x) => x.toJson()).toList());
   static Future<void> saveSesi(List<SesiKasir> s) => _save(_kSesi, s.map((x) => x.toJson()).toList());
   static Future<void> saveDapur(List<KitchenOrder> d) => _save(_kDapur, d.map((x) => x.toJson()).toList());
+  static Future<void> savePemasukan(List<Pemasukan> p) => _save(_kPemasukan, p.map((x) => x.toJson()).toList());
 
   /// Meta sinkron untuk halaman Status Sinkronisasi: jumlah
   /// perubahan yang menunggu per tabel + laporan sinkron terakhir.

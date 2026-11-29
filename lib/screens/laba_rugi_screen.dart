@@ -32,12 +32,17 @@ class LabaRugiScreen extends StatefulWidget {
     required this.onAddExpense,
     required this.onEditExpense,
     required this.onDeleteExpense,
+    this.pemasukan = const [],
   });
 
   final List<TxRecord> transactions;
   final List<MenuItem> menus;
   final List<Ingredient> ingredients;
   final List<Pengeluaran> expenses;
+
+  /// Pemasukan selain penjualan (v0.27.0) — masuk hitungan
+  /// sebagai Pendapatan Lain.
+  final List<Pemasukan> pemasukan;
   final String branchId;
   final String branchName;
   final void Function(Pengeluaran) onAddExpense;
@@ -92,6 +97,7 @@ class _LabaRugiScreenState extends State<LabaRugiScreen> {
       branchId: widget.branchId,
       dari: dari,
       sampai: sampai,
+      pemasukan: widget.pemasukan,
     );
     final awal = DateTime(dari.year, dari.month, dari.day);
     final akhir = DateTime(sampai.year, sampai.month, sampai.day).add(const Duration(days: 1));
@@ -106,7 +112,9 @@ class _LabaRugiScreenState extends State<LabaRugiScreen> {
         ..writeln('Pendapatan: ${rupiah(hasil.pendapatan)} (${hasil.jumlahTx} transaksi)')
         ..writeln('HPP (modal bahan): ${rupiah(hasil.hpp)}')
         ..writeln('Laba Kotor: ${rupiah(hasil.labaKotor)}')
-        ..writeln('Biaya Operasional: ${rupiah(hasil.totalBiaya)}')
+        ..writeln('Pendapatan Lain: ${rupiah(hasil.pendapatanLain)}')
+        ..writeln('Pengeluaran Bahan Baku: ${rupiah(hasil.biayaBahan)}')
+        ..writeln('Biaya Operasional: ${rupiah(hasil.biayaOperasional)}')
         ..writeln('Laba Bersih: ${rupiah(hasil.labaBersih)}');
       return bukaPratinjauLaporan(
         context,
@@ -117,8 +125,10 @@ class _LabaRugiScreenState extends State<LabaRugiScreen> {
           ['Pendapatan (${hasil.jumlahTx} transaksi)', '${hasil.pendapatan}'],
           ['HPP (modal bahan)', '${hasil.hpp}'],
           ['Laba Kotor', '${hasil.labaKotor}'],
+          ['Pendapatan Lain', '${hasil.pendapatanLain}'],
           for (final (kat, total) in hasil.rincianBiaya) ['Biaya · $kat', '$total'],
-          ['Total Biaya Operasional', '${hasil.totalBiaya}'],
+          ['Pengeluaran Bahan Baku', '${hasil.biayaBahan}'],
+          ['Biaya Operasional', '${hasil.biayaOperasional}'],
           ['Laba Bersih', '${hasil.labaBersih}'],
         ],
         catatan: 'HPP dihitung dari resep & harga beli bahan saat ini. Pengeluaran tersimpan di perangkat ini.',
@@ -172,8 +182,16 @@ class _LabaRugiScreenState extends State<LabaRugiScreen> {
                 _BarisLaba(label: 'HPP (modal bahan)', catatan: 'Dari resep & harga beli bahan', nilai: -hasil.hpp),
                 const _GarisTipis(),
                 _BarisLaba(label: 'Laba Kotor', nilai: hasil.labaKotor, tebal: true),
+                if (hasil.pendapatanLain > 0) ...[
+                  const _GarisTipis(),
+                  _BarisLaba(label: 'Pendapatan Lain', catatan: 'Pemasukan selain penjualan', nilai: hasil.pendapatanLain),
+                ],
+                if (hasil.biayaBahan > 0) ...[
+                  const _GarisTipis(),
+                  _BarisLaba(label: 'Pengeluaran Bahan Baku', catatan: 'Kelompok bahan — di luar HPP resep di atas', nilai: -hasil.biayaBahan),
+                ],
                 const _GarisTipis(),
-                _BarisLaba(label: 'Biaya Operasional', catatan: '${biayaPeriode.length} catatan pengeluaran', nilai: -hasil.totalBiaya),
+                _BarisLaba(label: 'Biaya Operasional', catatan: '${biayaPeriode.where((e) => e.kelompok == 'operasional').length} catatan pengeluaran', nilai: -hasil.biayaOperasional),
                 const _GarisTipis(),
                 _BarisLaba(label: rugi ? 'Rugi Bersih' : 'Laba Bersih', nilai: hasil.labaBersih, tebal: true),
               ],
@@ -206,7 +224,7 @@ class _LabaRugiScreenState extends State<LabaRugiScreen> {
           const SizedBox(height: AppSpacing.xl),
           Row(
             children: [
-              Expanded(child: Text('Biaya Operasional', style: AppText.title.copyWith(color: AppColors.ink))),
+              Expanded(child: Text('Pengeluaran', style: AppText.title.copyWith(color: AppColors.ink))),
               Text(rupiah(hasil.totalBiaya), style: AppText.subtitle.copyWith(color: AppColors.ink)),
             ],
           ),
@@ -327,10 +345,12 @@ Future<void> showPengeluaranSheet(
   required String branchId,
   required void Function(Pengeluaran) onSimpan,
   void Function(Pengeluaran)? onHapus,
+  String kelompokAwal = 'operasional',
 }) async {
   final a = awal; // final lokal: promosi non-null berlaku di dalam closure sheet
   var tanggal = a?.tanggal ?? DateTime.now();
   var kategori = a?.kategori ?? 'Lainnya';
+  var kelompok = a?.kelompok ?? kelompokAwal;
   final ketCtrl = TextEditingController(text: a?.keterangan ?? '');
   final jumlahCtrl = TextEditingController(text: a == null ? '' : ThousandsFormatter.format(a.jumlah));
   String? error;
@@ -367,6 +387,7 @@ Future<void> showPengeluaranSheet(
               keterangan: ketCtrl.text.trim(),
               jumlah: jumlah,
               branchId: a?.branchId ?? branchId,
+              kelompok: kelompok,
             );
             onSimpan(hasil);
             Navigator.of(ctx).pop();
@@ -397,12 +418,36 @@ Future<void> showPengeluaranSheet(
               ),
             ),
             const SizedBox(height: AppSpacing.md),
+            const FormLabel('Kelompok'),
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: [
+                AppChip(
+                  label: 'Bahan Baku (HPP)',
+                  selected: kelompok == 'bahan',
+                  onSelected: (_) => setSheet(() {
+                    kelompok = 'bahan';
+                    if (!kategoriPengeluaranBahan.contains(kategori)) kategori = 'Bahan Baku';
+                  }),
+                ),
+                AppChip(
+                  label: 'Operasional',
+                  selected: kelompok == 'operasional',
+                  onSelected: (_) => setSheet(() {
+                    kelompok = 'operasional';
+                    if (!kategoriPengeluaranOperasional.contains(kategori)) kategori = 'Lainnya';
+                  }),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
             const FormLabel('Kategori'),
             Wrap(
               spacing: AppSpacing.sm,
               runSpacing: AppSpacing.sm,
               children: [
-                for (final k in {...kategoriPengeluaran, if (a != null) a.kategori})
+                for (final k in {...(kelompok == 'bahan' ? kategoriPengeluaranBahan : kategoriPengeluaranOperasional), if (a != null) a.kategori})
                   AppChip(label: k, selected: kategori == k, onSelected: (_) => setSheet(() => kategori = k)),
               ],
             ),

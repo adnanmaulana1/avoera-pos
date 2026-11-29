@@ -170,6 +170,7 @@ void main() {
         onOpenLabaRugi: () {},
         onOpenNeraca: () {},
         onOpenArusKas: () {},
+        onOpenKas: () {},
         onOpenArusStok: () {},
         onOpenPersediaan: () {},
         onOpenPembelian: () {},
