@@ -14,8 +14,11 @@ import 'struk.dart';
 ///
 /// Keamanan: baris ditandai Kode Usaha; RLS di server hanya
 /// melayani baris yang kodenya cocok dengan header yang dikirim.
-/// PIN & kredensial TIDAK ikut diunggah (dibuang dari salinan
-/// pengaturan sebelum kirim).
+/// Kredensial (URL/kunci/kode usaha) TIDAK ikut diunggah
+/// (dibuang dari salinan pengaturan sebelum kirim). HASH PIN
+/// kasir ikut sejak v0.31.0 — bukan PIN mentah, hanya hasil
+/// acaknya — supaya perangkat baru bisa memeriksa PIN usaha
+/// saat bergabung (wizard gabung), sesuai permintaan Adnan.
 
 /// Ubah error sinkron mentah menjadi sebab singkat yang bisa dibaca
 /// pemilik di layar (permintaan Adnan 2026-11-14: pesan "periksa URL,
@@ -250,8 +253,10 @@ class StatusTabel {
 Map<String, dynamic> _pengaturanAman(AppSettings s) {
   final j = s.toJson();
   // Jangan unggah rahasia & data khusus perangkat ini.
+  // (pinHash SENGAJA tidak dibuang sejak v0.31.0 — lihat
+  // catatan di kepala berkas: hash PIN ikut sinkron agar
+  // wizard gabung bisa memeriksa PIN usaha.)
   for (final k in [
-    'pinHash',
     'supabaseUrl',
     'supabaseAnonKey',
     'businessKey',
@@ -294,6 +299,69 @@ Future<void> hapusSemuaDataCloud(AppSettings settings) async {
     for (final tabel in ['avoera_transactions', 'avoera_menus', 'avoera_ingredients', 'avoera_branches', 'avoera_settings']) {
       await client.from(tabel).delete().eq('business_key', kode);
     }
+  } finally {
+    await client.dispose();
+  }
+}
+
+/// Sekilas isi awan untuk wizard gabung (v0.31.0, permintaan
+/// Adnan): daftar cabang + nama usaha + hash PIN usaha —
+/// HANYA membaca, tidak mengubah apa pun. Null = awan tidak
+/// terjangkau / belum diatur / gagal dibaca; pemanggil
+/// memperlakukannya sebagai "tidak ada data awan".
+class InfoAwan {
+  const InfoAwan({required this.branches, required this.namaUsaha, required this.pinHash});
+  final List<Branch> branches;
+  final String namaUsaha;
+  final String pinHash;
+}
+
+Future<InfoAwan?> intipAwan(AppSettings settings) async {
+  final kode = settings.businessKey.trim();
+  var url = settings.supabaseUrl.trim();
+  while (url.endsWith('/')) {
+    url = url.substring(0, url.length - 1);
+  }
+  if (kode.isEmpty || url.isEmpty || settings.supabaseAnonKey.trim().isEmpty) return null;
+  final client = SupabaseClient(
+    url,
+    settings.supabaseAnonKey.trim(),
+    headers: {'x-business-key': kode},
+    authOptions: const AuthClientOptions(autoRefreshToken: false),
+  );
+  // Batas waktu dipasang di tingkat fungsi (pola yang sama
+  // dengan batas 25 dtk sinkron di cangkang): batas di tingkat
+  // builder Postgrest tidak memutus panggilan yang menggantung.
+  try {
+    return await _intipAwanKerja(client, kode).timeout(const Duration(seconds: 20));
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Isi pekerjaan [intipAwan]; tidak pernah melempar (semua
+/// kegagalan = null) supaya sisa pekerjaannya yang tertinggal
+/// sesudah batas waktu tidak jadi galat liar.
+Future<InfoAwan?> _intipAwanKerja(SupabaseClient client, String kode) async {
+  try {
+    final barisCabang = await client.from('avoera_branches').select('data').eq('business_key', kode);
+    var branches = <Branch>[
+      for (final r in barisCabang)
+        if (r['data'] is Map) Branch.fromJson((r['data'] as Map).cast<String, dynamic>()),
+    ];
+    final barisSet = await client.from('avoera_settings').select('data').eq('business_key', kode).eq('id', 'main');
+    var nama = '';
+    var pin = '';
+    if (barisSet.isNotEmpty && barisSet.first['data'] is Map) {
+      final d = (barisSet.first['data'] as Map).cast<String, dynamic>();
+      nama = d['businessName'] as String? ?? '';
+      pin = d['pinHash'] as String? ?? '';
+      final terhapus = (d['cabangTerhapus'] as List?)?.map((e) => e.toString()).toSet() ?? const <String>{};
+      if (terhapus.isNotEmpty) branches = [for (final b in branches) if (!terhapus.contains(b.id)) b];
+    }
+    return InfoAwan(branches: branches, namaUsaha: nama, pinHash: pin);
+  } catch (_) {
+    return null;
   } finally {
     await client.dispose();
   }

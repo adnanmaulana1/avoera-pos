@@ -1921,6 +1921,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           _settings.businessPhone = srv['businessPhone'] as String? ?? _settings.businessPhone;
           _settings.servicePercent = (srv['servicePercent'] as num?)?.toInt() ?? _settings.servicePercent;
           _settings.taxPercent = (srv['taxPercent'] as num?)?.toInt() ?? _settings.taxPercent;
+          // Hash PIN usaha dari awan (v0.31.0) dipakai hanya
+          // bila perangkat ini belum punya PIN — PIN yang
+          // sudah diatur di perangkat ini tidak diganti diam-diam.
+          final srvPin = srv['pinHash'] as String? ?? '';
+          if (_settings.pinHash.isEmpty && srvPin.isNotEmpty) _settings.pinHash = srvPin;
           // Penanda cabang terhapus (v0.24.0): gabungan dari
           // semua perangkat — penanda hanya boleh bertambah.
           final srvTerhapus = (srv['cabangTerhapus'] as List?)?.map((e) => e.toString()) ?? const <String>[];
@@ -2442,6 +2447,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         initial: _settings,
         onDone: _finishOnboarding,
         sebelumSelesai: _cloudAktif ? _sinkronSebelumWizard : null,
+        muatInfoAwan: _cloudAktif ? () => intipAwan(_settings) : null,
       );
     }
     final screens = <Widget>[

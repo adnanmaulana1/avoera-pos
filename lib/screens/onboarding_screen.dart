@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -6,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../data.dart';
+import '../sync.dart' show InfoAwan;
 import '../theme.dart';
 import '../widgets.dart';
 import 'kelola_widgets.dart' show FormLabel;
@@ -20,7 +22,7 @@ String hashPin(String pin) => sha256.convert(utf8.encode('avoera:$pin')).toStrin
 /// kasir, dan mode meja. Sesudah selesai aplikasi tidak
 /// menampilkannya lagi (penanda onboarded di pengaturan).
 class OnboardingFlow extends StatefulWidget {
-  const OnboardingFlow({super.key, required this.initial, required this.onDone, this.sebelumSelesai});
+  const OnboardingFlow({super.key, required this.initial, required this.onDone, this.sebelumSelesai, this.muatInfoAwan});
   final AppSettings initial;
   final ValueChanged<AppSettings> onDone;
 
@@ -30,6 +32,14 @@ class OnboardingFlow extends StatefulWidget {
   /// beralih ke mode pilih dan tidak menimpa apa pun. Null =
   /// tanpa gerbang (tes & mode tanpa awan).
   final Future<void> Function()? sebelumSelesai;
+
+  /// Intip awan untuk mode gabung (v0.31.0): dipanggil sekali
+  /// saat wizard dibuka. Bila awan sudah punya cabang, wizard
+  /// beralih ke mode GABUNG — memuat seluruh cabang, pengguna
+  /// memilih cabang perangkat ini (atau cabang baru), lalu
+  /// masuk memakai PIN usaha. Null = tanpa mode gabung (tes
+  /// & mode tanpa awan); hasil null = awan kosong/tak terjangkau.
+  final Future<InfoAwan?> Function()? muatInfoAwan;
 
   @override
   State<OnboardingFlow> createState() => _OnboardingFlowState();
@@ -54,6 +64,54 @@ class _OnboardingFlowState extends State<OnboardingFlow> with SingleTickerProvid
   /// Mode pilih cabang (v0.21.0): id cabang yang dipilih untuk
   /// perangkat ini. Hanya dipakai bila cabang lama ketemu.
   String? _cabangDipilih;
+
+  // ----- Mode gabung (v0.31.0) -----
+  /// Hasil intip awan; null = belum ada / awan kosong /
+  /// tidak terjangkau (wizard berjalan seperti biasa).
+  InfoAwan? _info;
+  bool _infoDicari = false;
+  bool _infoSiap = false;
+  Future<InfoAwan?>? _probeFuture;
+
+  /// Di mode gabung pengguna memilih "Cabang baru" (outlet
+  /// yang memang belum ada di awan).
+  bool _cabangBaru = false;
+
+  /// Jeda sesudah 3x PIN usaha salah.
+  int _pinGagal = 0;
+  bool _pinTerkunci = false;
+  Timer? _timerKunci;
+
+  bool get _modeGabung => _info != null && _info!.branches.isNotEmpty;
+
+  /// Id cabang terpilih di daftar AWAN (mode gabung).
+  String get _idGabungDipilih {
+    final daftar = _info?.branches ?? const <Branch>[];
+    if (daftar.isEmpty) return '';
+    final pilih = _cabangDipilih;
+    if (pilih != null && daftar.any((b) => b.id == pilih)) return pilih;
+    return daftar.first.id;
+  }
+
+  /// Masuk wizard + mulai intip awan sekali (mode gabung).
+  void _masukWizard() {
+    setState(() {
+      _wizard = true;
+      _float.stop();
+    });
+    if (widget.muatInfoAwan == null || _infoDicari) return;
+    _infoDicari = true;
+    _probeFuture = widget.muatInfoAwan!();
+    _probeFuture!.then((info) {
+      if (!mounted) return;
+      setState(() {
+        _info = info;
+        _infoSiap = true;
+      });
+    }).catchError((_) {
+      if (mounted) setState(() => _infoSiap = true);
+    });
+  }
 
   /// Cabang lama "ketemu" bila daftar cabang (langsung dari
   /// pengaturan hidup — hasil sinkron awan ikut terbaca) berisi
@@ -85,6 +143,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> with SingleTickerProvid
   @override
   void initState() {
     super.initState();
+    _infoSiap = widget.muatInfoAwan == null;
     _float = AnimationController(vsync: this, duration: const Duration(seconds: 3))..repeat(reverse: true);
     _usahaCtrl.text = widget.initial.businessName;
     _cabangCtrl.text = widget.initial.activeBranch.name;
@@ -107,6 +166,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> with SingleTickerProvid
 
   @override
   void dispose() {
+    _timerKunci?.cancel();
     _page.dispose();
     _float.dispose();
     _usahaCtrl.dispose();
@@ -124,6 +184,28 @@ class _OnboardingFlowState extends State<OnboardingFlow> with SingleTickerProvid
   bool _sudahSinkronCek = false;
 
   Future<void> _finish() async {
+    // Intip awan belum selesai tapi wizard keburu diketuk
+    // selesai: tunggu dulu hasilnya — mode gabung bisa baru
+    // ketahuan di sini, dan melewatkannya berarti menimpa
+    // data awan dengan formulir buat-baru.
+    if (!_modeGabung && widget.muatInfoAwan != null && !_infoSiap && _probeFuture != null) {
+      setState(() {
+        _menyinkron = true;
+        _error = null;
+      });
+      try {
+        await _probeFuture;
+      } catch (_) {
+        // Awan tak terjangkau: lanjut dengan data lokal.
+      }
+      if (!mounted) return;
+      setState(() => _menyinkron = false);
+      if (_modeGabung) {
+        setState(() => _error = 'Usahamu ketemu di awan — pilih cabang untuk perangkat ini dulu, lalu ketuk Mulai Berjualan lagi.');
+        return;
+      }
+    }
+    if (_modeGabung) return _finishGabung();
     final usaha = _usahaCtrl.text.trim();
     final cabang = _cabangCtrl.text.trim();
     final pin = _pinCtrl.text.trim();
@@ -178,6 +260,88 @@ class _OnboardingFlowState extends State<OnboardingFlow> with SingleTickerProvid
     widget.onDone(s);
   }
 
+  /// Selesai di mode GABUNG (v0.31.0): PIN usaha diperiksa
+  /// terhadap hash dari awan (bila awan belum punya PIN, PIN
+  /// yang dibuat di sini menjadi PIN usaha), gerbang sinkron
+  /// menarik data awan, lalu perangkat masuk dengan cabang
+  /// terpilih / cabang baru. Daftar cabang TIDAK pernah
+  /// diganti jadi satu: hasil intip adalah dasar, cabang
+  /// lokal non-bawaan yang belum ada di awan ikut dibawa.
+  Future<void> _finishGabung() async {
+    final info = _info!;
+    final pin = _pinCtrl.text.trim();
+    if (_pinTerkunci) {
+      return setState(() => _error = 'Terlalu banyak PIN salah — tunggu sebentar, lalu coba lagi.');
+    }
+    if (_cabangBaru && _cabangCtrl.text.trim().isEmpty) {
+      return setState(() => _error = 'Nama cabang baru wajib diisi.');
+    }
+    if (info.pinHash.isNotEmpty) {
+      if (hashPin(pin) != info.pinHash) {
+        _pinGagal++;
+        if (_pinGagal >= 3) {
+          _pinTerkunci = true;
+          _timerKunci?.cancel();
+          _timerKunci = Timer(const Duration(seconds: 30), () {
+            if (!mounted) return;
+            setState(() {
+              _pinTerkunci = false;
+              _pinGagal = 0;
+            });
+          });
+          return setState(() => _error = 'PIN usaha salah 3 kali — tunggu 30 detik, lalu coba lagi.');
+        }
+        return setState(() => _error = 'PIN usaha salah — coba lagi.');
+      }
+    } else {
+      if (!RegExp(r'^\d{4,6}$').hasMatch(pin)) {
+        return setState(() => _error = 'PIN harus 4–6 angka.');
+      }
+      if (pin != _pin2Ctrl.text.trim()) {
+        return setState(() => _error = 'Konfirmasi PIN tidak sama.');
+      }
+    }
+    // Gerbang sinkron: data awan mendarat dulu, supaya masuk
+    // aplikasi datanya sudah lengkap.
+    if (!_sudahSinkronCek && widget.sebelumSelesai != null) {
+      setState(() {
+        _menyinkron = true;
+        _error = null;
+      });
+      try {
+        await widget.sebelumSelesai!();
+      } catch (_) {
+        // Gagal menghubungi awan bukan penghalang.
+      }
+      if (!mounted) return;
+      setState(() => _menyinkron = false);
+      _sudahSinkronCek = true;
+    }
+    final s = widget.initial;
+    var daftar = <Branch>[
+      ...info.branches,
+      for (final b in s.branches)
+        if (b.id != 'c1' && !info.branches.any((x) => x.id == b.id)) b,
+    ];
+    if (daftar.isEmpty) daftar = [...info.branches];
+    if (_cabangBaru) {
+      final baru = Branch(id: 'c${DateTime.now().millisecondsSinceEpoch}', name: _cabangCtrl.text.trim());
+      daftar = [...daftar, baru];
+      s.branches = daftar;
+      s.activeBranchId = baru.id;
+    } else {
+      s.branches = daftar;
+      final pilih = _idGabungDipilih;
+      s.activeBranchId = daftar.any((b) => b.id == pilih) ? pilih : daftar.first.id;
+    }
+    if (info.namaUsaha.isNotEmpty) s.businessName = info.namaUsaha;
+    s.pinHash = info.pinHash.isNotEmpty ? info.pinHash : hashPin(pin);
+    s.tablesEnabled = _tables;
+    s.kitchenEnabled = _kitchen;
+    s.onboarded = true;
+    widget.onDone(s);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -195,10 +359,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> with SingleTickerProvid
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.md),
             child: TextButton(
-              onPressed: () => setState(() {
-                    _wizard = true;
-                    _float.stop();
-                  }),
+              onPressed: _masukWizard,
               child: const Text('Lewati')),
           ),
         ),
@@ -253,10 +414,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> with SingleTickerProvid
               label: _index == _pages.length - 1 ? (_modePilih ? 'Pilih Cabangmu' : 'Atur Cabang Pertama') : 'Lanjut',
               onPressed: () {
                 if (_index == _pages.length - 1) {
-                  setState(() {
-                    _wizard = true;
-                    _float.stop();
-                  });
+                  _masukWizard();
                 } else {
                   _page.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
                 }
@@ -354,7 +512,101 @@ class _OnboardingFlowState extends State<OnboardingFlow> with SingleTickerProvid
     );
   }
 
+  /// Baris pilihan cabang dari daftar AWAN (mode gabung):
+  /// gaya kartu pilih yang sama dengan mode pilih — terpilih
+  /// = tepi aksen 2px, tanpa centang (aturan permanen).
+  Widget _barisPilihCabangAwan(Branch b) {
+    final dipilih = !_cabangBaru && _idGabungDipilih == b.id;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          onTap: () => setState(() {
+            _cabangBaru = false;
+            _cabangDipilih = b.id;
+          }),
+          child: Container(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: AppColors.card,
+              border: Border.all(color: dipilih ? AppColors.accent : AppColors.border, width: dipilih ? 2 : 1),
+              borderRadius: BorderRadius.circular(AppRadius.md),
+            ),
+            child: Row(
+              children: [
+                _ikonSamping(Ikon.storefront_outlined),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(b.name, style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 2),
+                      Text(
+                        dipilih ? 'Dipakai di perangkat ini' : (b.address.isNotEmpty ? b.address : 'Ketuk untuk memakai cabang ini'),
+                        style: AppText.caption.copyWith(color: dipilih ? AppColors.accentDark : AppColors.muted),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Baris "Cabang baru" di mode gabung — untuk outlet yang
+  /// memang belum ada di awan.
+  Widget _barisCabangBaru() {
+    final dipilih = _cabangBaru;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          onTap: () => setState(() => _cabangBaru = true),
+          child: Container(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: AppColors.card,
+              border: Border.all(color: dipilih ? AppColors.accent : AppColors.border, width: dipilih ? 2 : 1),
+              borderRadius: BorderRadius.circular(AppRadius.md),
+            ),
+            child: Row(
+              children: [
+                _ikonSamping(Ikon.add_business_outlined),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Cabang baru', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 2),
+                      Text(
+                        dipilih ? 'Buat cabang baru untuk perangkat ini' : 'Outlet baru yang belum ada di daftar',
+                        style: AppText.caption.copyWith(color: dipilih ? AppColors.accentDark : AppColors.muted),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _wizardView() {
+    // Formulir tampil langsung; mode gabung mengambil alih
+    // begitu intip awan selesai (pola yang sama seperti mode
+    // pilih yang muncul saat sinkron mendarat di tengah
+    // wizard) — tidak ada layar tunggu yang mengunci.
     return ListView(
       padding: EdgeInsets.fromLTRB(AppSpacing.xl, AppSpacing.sm, AppSpacing.xl, paddingBawahAman(context, AppSpacing.xl)),
       children: [
@@ -379,12 +631,17 @@ class _OnboardingFlowState extends State<OnboardingFlow> with SingleTickerProvid
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(_modePilih ? 'Cabang Lamamu Ketemu' : 'Atur Cabang Pertama', style: AppText.pageTitle.copyWith(fontSize: 22)),
+                          Text(
+                            _modeGabung ? 'Gabung ke Usahamu' : (_modePilih ? 'Cabang Lamamu Ketemu' : 'Atur Cabang Pertama'),
+                            style: AppText.pageTitle.copyWith(fontSize: 22),
+                          ),
                           const SizedBox(height: 2),
                           Text(
-                            _modePilih
-                                ? 'Perangkat ini menemukan cabang yang sudah ada di awan. Pilih cabang untuk perangkat ini — tidak ada yang dihapus atau diganti namanya.'
-                                : 'Tiga hal ini cukup untuk mulai jualan. Sisanya bisa diubah kapan saja di Pengaturan.',
+                            _modeGabung
+                                ? 'Usahamu sudah ada di awan. Pilih cabang untuk perangkat ini, lalu masuk memakai PIN usaha — semua data ikut turun ke perangkat ini.'
+                                : _modePilih
+                                    ? 'Perangkat ini menemukan cabang yang sudah ada di awan. Pilih cabang untuk perangkat ini — tidak ada yang dihapus atau diganti namanya.'
+                                    : 'Tiga hal ini cukup untuk mulai jualan. Sisanya bisa diubah kapan saja di Pengaturan.',
                             style: AppText.small.copyWith(color: AppColors.muted),
                           ),
                         ],
@@ -394,10 +651,32 @@ class _OnboardingFlowState extends State<OnboardingFlow> with SingleTickerProvid
                 ),
                 const SizedBox(height: AppSpacing.xl),
                 _labelSeksi('USAHA'),
-                const FormLabel('Nama Usaha'),
-                TextField(controller: _usahaCtrl, decoration: _dekorWizard('cth. Kopi Senja')),
+                if (_modeGabung) ...[
+                  const FormLabel('Nama Usaha'),
+                  Text(
+                    _info!.namaUsaha.isNotEmpty ? _info!.namaUsaha : widget.initial.businessName,
+                    style: AppText.body.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  const FormLabel('Cabang di Perangkat Ini'),
+                  for (final b in _info!.branches) _barisPilihCabangAwan(b),
+                  _barisCabangBaru(),
+                  if (_cabangBaru) ...[
+                    const FormLabel('Nama Cabang Baru'),
+                    TextField(controller: _cabangCtrl, decoration: _dekorWizard('cth. Cabang Kedua')),
+                  ],
+                  Text(
+                    'Nama dan alamat cabang bisa diganti kapan saja di Pengaturan.',
+                    style: AppText.caption.copyWith(color: AppColors.muted),
+                  ),
+                ] else ...[
+                  const FormLabel('Nama Usaha'),
+                  TextField(controller: _usahaCtrl, decoration: _dekorWizard('cth. Kopi Senja')),
+                ],
                 const SizedBox(height: AppSpacing.sm),
-                if (_modePilih) ...[
+                if (_modeGabung)
+                  const SizedBox.shrink()
+                else if (_modePilih) ...[
                   const FormLabel('Cabang di Perangkat Ini'),
                   for (final b in widget.initial.branches) _barisPilihCabang(b),
                   Text(
@@ -410,35 +689,44 @@ class _OnboardingFlowState extends State<OnboardingFlow> with SingleTickerProvid
                 ],
                 const SizedBox(height: AppSpacing.xl),
                 _labelSeksi('KEAMANAN'),
-                const FormLabel('PIN Kasir (4–6 angka)'),
+                FormLabel(_modeGabung && _info!.pinHash.isNotEmpty ? 'PIN Usaha' : 'PIN Kasir (4–6 angka)'),
                 TextField(
                   controller: _pinCtrl,
                   keyboardType: TextInputType.number,
                   obscureText: !_pinTerlihat,
                   maxLength: 6,
                   decoration: _dekorWizard(
-                    'Untuk persetujuan penting di kasir',
+                    _modeGabung && _info!.pinHash.isNotEmpty ? 'PIN yang sama dengan perangkat utama' : 'Untuk persetujuan penting di kasir',
                     suffix: IconButton(
                       icon: Icon(_pinTerlihat ? Ikon.visibility_off_outlined : Ikon.visibility_outlined, size: 20, color: AppColors.muted),
                       onPressed: () => setState(() => _pinTerlihat = !_pinTerlihat),
                     ),
                   ),
                 ),
-                const SizedBox(height: AppSpacing.sm),
-                const FormLabel('Ulangi PIN'),
-                TextField(
-                  controller: _pin2Ctrl,
-                  keyboardType: TextInputType.number,
-                  obscureText: !_pin2Terlihat,
-                  maxLength: 6,
-                  decoration: _dekorWizard(
-                    'Ketik ulang PIN yang sama',
-                    suffix: IconButton(
-                      icon: Icon(_pin2Terlihat ? Ikon.visibility_off_outlined : Ikon.visibility_outlined, size: 20, color: AppColors.muted),
-                      onPressed: () => setState(() => _pin2Terlihat = !_pin2Terlihat),
+                if (!(_modeGabung && _info!.pinHash.isNotEmpty)) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  const FormLabel('Ulangi PIN'),
+                  TextField(
+                    controller: _pin2Ctrl,
+                    keyboardType: TextInputType.number,
+                    obscureText: !_pin2Terlihat,
+                    maxLength: 6,
+                    decoration: _dekorWizard(
+                      'Ketik ulang PIN yang sama',
+                      suffix: IconButton(
+                        icon: Icon(_pin2Terlihat ? Ikon.visibility_off_outlined : Ikon.visibility_outlined, size: 20, color: AppColors.muted),
+                        onPressed: () => setState(() => _pin2Terlihat = !_pin2Terlihat),
+                      ),
                     ),
                   ),
-                ),
+                  if (_modeGabung) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      'PIN usaha belum diatur di awan — PIN yang dibuat di sini menjadi PIN usaha untuk semua perangkat.',
+                      style: AppText.caption.copyWith(color: AppColors.muted),
+                    ),
+                  ],
+                ],
                 const SizedBox(height: AppSpacing.xl),
                 _labelSeksi('MODE OPERASIONAL'),
                 Container(
