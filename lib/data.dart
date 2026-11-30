@@ -4,13 +4,13 @@ import 'package:avoera_pos/ikon.dart';
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.29.0';
+const appVersion = '0.30.0';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 74;
+const appBuild = 75;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -20,9 +20,10 @@ class AppSettings {
     this.businessPhone = '0812-3456-7890',
     this.servicePercent = 5,
     this.taxPercent = 10,
-    this.batasMarginTipis = 15,
-    this.batasMarginCukup = 30,
-    this.targetMargin = 40,
+    this.batasMarginTipis = 50,
+    this.batasMarginCukup = 65,
+    this.targetMargin = 65,
+    this.versiAmbangMargin = 0,
     this.tablesEnabled = true,
     this.kitchenEnabled = true,
     List<Branch>? branches,
@@ -57,6 +58,10 @@ class AppSettings {
   int batasMarginTipis;
   int batasMarginCukup;
   int targetMargin;
+
+  /// Penanda migrasi ambang margin v0.30.0 (bawaan lama
+  /// 15/30/40 → standar F&B 50/65/65). 0 = belum dimigrasi.
+  int versiAmbangMargin;
   int taxPercent;
 
   /// Meja TIDAK wajib (permintaan Adnan 2026-11-14): kedai tanpa
@@ -129,6 +134,7 @@ class AppSettings {
         'batasMarginTipis': batasMarginTipis,
         'batasMarginCukup': batasMarginCukup,
         'targetMargin': targetMargin,
+        'versiAmbangMargin': versiAmbangMargin,
         'taxPercent': taxPercent,
         'tablesEnabled': tablesEnabled,
         'kitchenEnabled': kitchenEnabled,
@@ -148,14 +154,15 @@ class AppSettings {
         'cabangTerhapus': cabangTerhapus,
       };
 
-  factory AppSettings.fromJson(Map<String, dynamic> j) => AppSettings(
+  factory AppSettings.fromJson(Map<String, dynamic> j) {
+    final s = AppSettings(
         businessName: j['businessName'] as String? ?? 'Avorea Cafe & Resto',
         businessAddress: j['businessAddress'] as String? ?? '',
         businessPhone: j['businessPhone'] as String? ?? '',
         servicePercent: (j['servicePercent'] as num?)?.toInt() ?? 5,
-        batasMarginTipis: (j['batasMarginTipis'] as num?)?.toInt() ?? 15,
-        batasMarginCukup: (j['batasMarginCukup'] as num?)?.toInt() ?? 30,
-        targetMargin: (j['targetMargin'] as num?)?.toInt() ?? 40,
+        batasMarginTipis: (j['batasMarginTipis'] as num?)?.toInt() ?? 50,
+        batasMarginCukup: (j['batasMarginCukup'] as num?)?.toInt() ?? 65,
+        targetMargin: (j['targetMargin'] as num?)?.toInt() ?? 65,
         taxPercent: (j['taxPercent'] as num?)?.toInt() ?? 10,
         // Data lama belum punya kunci ini → meja tetap aktif.
         tablesEnabled: j['tablesEnabled'] as bool? ?? true,
@@ -179,7 +186,22 @@ class AppSettings {
         // Data lama belum punya kunci ini → kosong (bawaan).
         menuCategories: (j['menuCategories'] as List?)?.map((e) => e.toString()).toList(),
         cabangTerhapus: (j['cabangTerhapus'] as List?)?.map((e) => e.toString()).toList(),
+        versiAmbangMargin: (j['versiAmbangMargin'] as num?)?.toInt() ?? 0,
       );
+  // Migrasi ambang margin (v0.30.0): data yang belum punya
+  // penanda DAN masih memakai bawaan lama persis (15/30,
+  // target 40) dinaikkan ke standar F&B (50/65, target 65).
+  // Nilai yang pernah diubah pemilik tidak disentuh.
+  if (s.versiAmbangMargin < 1) {
+    if (s.batasMarginTipis == 15 && s.batasMarginCukup == 30) {
+      s.batasMarginTipis = 50;
+      s.batasMarginCukup = 65;
+    }
+    if (s.targetMargin == 40) s.targetMargin = 65;
+    s.versiAmbangMargin = 1;
+  }
+  return s;
+  }
 }
 
 String rupiah(int value) {
@@ -292,6 +314,9 @@ class MenuItem {
     this.isDrink = false,
     this.imagePath,
     this.priceOjol = 0,
+    this.biayaKemasanDineIn = 0,
+    this.biayaKemasanTakeAway = 0,
+    this.persenWaste = 0,
     List<RecipeLine>? recipe,
     List<BundleLine>? bundle,
   })  : iconIndex = _iconIndexOf(icon),
@@ -310,6 +335,19 @@ class MenuItem {
   /// biasa). Hanya untuk ditampilkan/dibandingkan — kasir tetap
   /// memakai harga biasa.
   int priceOjol;
+
+  /// Biaya kemasan per porsi (Rp) — komponen HPP di luar
+  /// bahan (v0.30.0): dine-in (makan di tempat) dan take-away
+  /// (bungkus: cup, lid, sedotan, plastik). 0 = tidak dihitung.
+  /// HPP utama memakai take-away bila diisi, selain itu
+  /// dine-in — angka yang lebih aman untuk margin.
+  int biayaKemasanDineIn;
+  int biayaKemasanTakeAway;
+
+  /// Penyusutan/waste bahan (%, v0.30.0): tumpah, rusak,
+  /// takaran berlebih. Dihitung dari biaya bahan dan ikut
+  /// menambah HPP per porsi. 0 = tidak dihitung.
+  double persenWaste;
 
   /// Resep per porsi (dulu 'Segera'). Kosong = menu ini tidak
   /// memotong stok bahan saat terjual.
@@ -344,6 +382,9 @@ class MenuItem {
         'isDrink': isDrink,
         'imagePath': imagePath,
         'priceOjol': priceOjol,
+        'biayaKemasanDineIn': biayaKemasanDineIn,
+        'biayaKemasanTakeAway': biayaKemasanTakeAway,
+        'persenWaste': persenWaste,
         'recipe': recipe.map((r) => r.toJson()).toList(),
         'bundle': bundle.map((b) => b.toJson()).toList(),
       };
@@ -362,6 +403,9 @@ class MenuItem {
       isDrink: j['isDrink'] as bool? ?? false,
       imagePath: j['imagePath'] as String?,
       priceOjol: (j['priceOjol'] as num?)?.toInt() ?? 0,
+      biayaKemasanDineIn: (j['biayaKemasanDineIn'] as num?)?.toInt() ?? 0,
+      biayaKemasanTakeAway: (j['biayaKemasanTakeAway'] as num?)?.toInt() ?? 0,
+      persenWaste: (j['persenWaste'] as num?)?.toDouble() ?? 0,
       recipe: (j['recipe'] as List?)?.map((e) => RecipeLine.fromJson(e as Map<String, dynamic>)).toList(),
       bundle: (j['bundle'] as List?)?.map((e) => BundleLine.fromJson(e as Map<String, dynamic>)).toList(),
     );
@@ -439,7 +483,9 @@ Map<String, double> kebutuhanBahan(MenuItem m, List<MenuItem> semuaMenu, {List<I
 /// HPP (modal bahan) satu porsi [m] dari harga beli bahan.
 /// Bundle = jumlah HPP komponen × jumlahnya. Bahan yang harga
 /// belinya belum diisi menyumbang 0.
-int hppMenu(MenuItem m, List<MenuItem> semuaMenu, List<Ingredient> bahan) {
+/// HPP dari BAHAN saja (resep × harga beli) — tanpa kemasan
+/// & penyusutan.
+int hppBahanMenu(MenuItem m, List<MenuItem> semuaMenu, List<Ingredient> bahan) {
   final kebutuhan = kebutuhanBahan(m, semuaMenu, ingredients: bahan);
   var total = 0;
   kebutuhan.forEach((idBahan, qty) {
@@ -448,6 +494,31 @@ int hppMenu(MenuItem m, List<MenuItem> semuaMenu, List<Ingredient> bahan) {
   });
   return total;
 }
+
+/// Rincian HPP per porsi (v0.30.0): bahan + penyusutan
+/// (waste, % dari bahan) + kemasan. HPP utama memakai
+/// kemasan take-away bila diisi, selain itu dine-in.
+class RincianHpp {
+  const RincianHpp({required this.bahan, required this.susut, required this.kemasanDineIn, required this.kemasanTakeAway});
+  final int bahan;
+  final int susut;
+  final int kemasanDineIn;
+  final int kemasanTakeAway;
+
+  int get hppDineIn => bahan + susut + kemasanDineIn;
+  int get hppTakeAway => bahan + susut + kemasanTakeAway;
+  int get kemasanUtama => kemasanTakeAway > 0 ? kemasanTakeAway : kemasanDineIn;
+  int get hppUtama => bahan + susut + kemasanUtama;
+}
+
+RincianHpp rincianHppMenu(MenuItem m, List<MenuItem> semuaMenu, List<Ingredient> bahan) {
+  final b = hppBahanMenu(m, semuaMenu, bahan);
+  final susut = (b * m.persenWaste / 100).round();
+  return RincianHpp(bahan: b, susut: susut, kemasanDineIn: m.biayaKemasanDineIn, kemasanTakeAway: m.biayaKemasanTakeAway);
+}
+
+/// HPP per porsi PENUH: bahan + penyusutan + kemasan utama.
+int hppMenu(MenuItem m, List<MenuItem> semuaMenu, List<Ingredient> bahan) => rincianHppMenu(m, semuaMenu, bahan).hppUtama;
 
 /// Kode produk tampilan (gaya PRD-001 di referensi Kasaba) — diturunkan
 /// dari id menu supaya stabil walau urutan daftar berubah.
@@ -958,8 +1029,12 @@ List<MarginMenu> hitungMarginMenu({required List<MenuItem> menus, required List<
       hasil.add(MarginMenu(menu: m, hpp: 0, status: StatusMargin.tanpaResep));
       continue;
     }
+    // Status ditentukan biaya BAHAN: menu yang harga
+    // bahannya belum diisi tetap berstatus hargaBahanKosong
+    // walau kemasannya sudah diisi (v0.30.0).
+    final bahanHpp = hppBahanMenu(m, menus, ingredients);
     final hpp = hppMenu(m, menus, ingredients);
-    hasil.add(MarginMenu(menu: m, hpp: hpp, status: hpp > 0 ? StatusMargin.terhitung : StatusMargin.hargaBahanKosong));
+    hasil.add(MarginMenu(menu: m, hpp: hpp, status: bahanHpp > 0 ? StatusMargin.terhitung : StatusMargin.hargaBahanKosong));
   }
   hasil.sort((a, b) {
     final aHitung = a.status == StatusMargin.terhitung;

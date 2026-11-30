@@ -92,9 +92,10 @@ void main() {
     expect(balik.batasMarginCukup, 25);
     expect(balik.targetMargin, 50);
     final lama = AppSettings.fromJson({'businessName': 'X'});
-    expect(lama.batasMarginTipis, 15);
-    expect(lama.batasMarginCukup, 30);
-    expect(lama.targetMargin, 40);
+    // Sejak v0.30.0 bawaan ambang = standar F&B 50/65/65.
+    expect(lama.batasMarginTipis, 50);
+    expect(lama.batasMarginCukup, 65);
+    expect(lama.targetMargin, 65);
   });
 
   testWidgets('layar ringkasan: angka contoh, grafik, dan menu belum terhitung tampil', (tester) async {
@@ -137,6 +138,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Margin pada harga ini: 42,9%'), findsOneWidget);
     await tester.tap(find.text('Simpan Harga'));
+    await tester.pumpAndSettle();
+    // Sejak v0.30.0 ada dialog konfirmasi sebelum harga disimpan.
+    expect(find.text('Simpan Harga Baru?'), findsOneWidget);
+    await tester.tap(find.text('Ubah Harga'));
     await tester.pumpAndSettle();
     expect(hargaTersimpan, 3500);
     await tester.pump(const Duration(milliseconds: 600));

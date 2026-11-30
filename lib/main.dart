@@ -1617,6 +1617,33 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     }
   }
 
+  /// Simpan biaya kemasan + penyusutan sebuah menu dari
+  /// lembar rincian HPP & Margin (v0.30.0): kolom menu biasa
+  /// — tersimpan & tersinkron lewat jalur menu yang sama.
+  void _simpanBiayaMenu(MenuItem menu, int kemasanDineIn, int kemasanTakeAway, double persenWaste) {
+    final m = _menus.where((x) => x.id == menu.id).firstOrNull;
+    if (m == null) return;
+    m.biayaKemasanDineIn = kemasanDineIn;
+    m.biayaKemasanTakeAway = kemasanTakeAway;
+    m.persenWaste = persenWaste;
+    _menuChanged();
+    if (mounted) {
+      tampilToast(context, 'Kemasan & penyusutan ${m.name} disimpan.', icon: Ikon.check_circle_outline);
+    }
+  }
+
+  /// Terapkan harga ojol hasil simulasi di lembar rincian
+  /// HPP & Margin (v0.30.0).
+  void _ubahHargaOjolDariMargin(MenuItem menu, int hargaOjol) {
+    final m = _menus.where((x) => x.id == menu.id).firstOrNull;
+    if (m == null || hargaOjol <= 0) return;
+    m.priceOjol = hargaOjol;
+    _menuChanged();
+    if (mounted) {
+      tampilToast(context, 'Harga ojol ${m.name} disimpan ${rupiah(hargaOjol)}.', icon: Ikon.sell_outlined);
+    }
+  }
+
   /// Isi harga beli bahan dari lembar rincian HPP & Margin
   /// (v0.28.2): harga adalah kolom bahan biasa — disimpan &
   /// disinkronkan lewat jalur perubahan bahan yang sama
@@ -2608,6 +2635,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onAturResep: _bukaEditorMenuLangsung,
         onBukaResep: _bukaHalamanResep,
         onIsiHargaBahan: _isiHargaBahan,
+        onSimpanBiaya: _simpanBiayaMenu,
+        onUbahHargaOjol: _ubahHargaOjolDariMargin,
       ),
     ];
 

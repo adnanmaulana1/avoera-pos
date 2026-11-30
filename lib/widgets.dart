@@ -177,21 +177,68 @@ class ThousandsFormatter extends TextInputFormatter {
 
 /// Baris pill saringan resmi: bisa digeser menyamping supaya tidak
 /// pernah meluber di layar sempit, jarak & gaya chip selalu sama.
-class FilterChipRow extends StatelessWidget {
+/// Deretan chip yang bisa digeser menyamping. Bila masih
+/// ada isi tersembunyi di kanan, tepi kanan memudar
+/// (petunjuk geser) dan di ujung deretan ada ruang napas
+/// supaya chip terakhir tidak terpotong kaku (v0.30.0).
+class FilterChipRow extends StatefulWidget {
   const FilterChipRow({super.key, required this.children});
   final List<Widget> children;
 
   @override
+  State<FilterChipRow> createState() => _FilterChipRowState();
+}
+
+class _FilterChipRowState extends State<FilterChipRow> {
+  final _kontrol = ScrollController();
+  bool _adaSisaKanan = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _kontrol.addListener(_periksa);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _periksa());
+  }
+
+  @override
+  void dispose() {
+    _kontrol.dispose();
+    super.dispose();
+  }
+
+  void _periksa() {
+    if (!_kontrol.hasClients) return;
+    final pos = _kontrol.position;
+    final sisa = pos.maxScrollExtent > 0 && pos.pixels < pos.maxScrollExtent - 1;
+    if (sisa != _adaSisaKanan && mounted) setState(() => _adaSisaKanan = sisa);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          for (var i = 0; i < children.length; i++) ...[
-            if (i > 0) const SizedBox(width: AppSpacing.sm),
-            children[i],
+    // ShaderMask SELALU terpasang (strukturnya tidak pernah
+    // berganti) — kalau berganti, posisi geser deretan ikut
+    // tereset. Saat tidak ada sisa kanan, gradasinya dibuat
+    // legap penuh sehingga tidak terlihat memudar.
+    return ShaderMask(
+      shaderCallback: (rect) => LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: _adaSisaKanan ? const [Colors.black, Colors.black, Colors.transparent] : const [Colors.black, Colors.black],
+        stops: _adaSisaKanan ? const [0.0, 0.92, 1.0] : const [0.0, 1.0],
+      ).createShader(rect),
+      blendMode: BlendMode.dstIn,
+      child: SingleChildScrollView(
+        controller: _kontrol,
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (var i = 0; i < widget.children.length; i++) ...[
+              if (i > 0) const SizedBox(width: AppSpacing.sm),
+              widget.children[i],
+            ],
+            const SizedBox(width: AppSpacing.xl),
           ],
-        ],
+        ),
       ),
     );
   }
