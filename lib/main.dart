@@ -1616,6 +1616,20 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     }
   }
 
+  /// Isi harga beli bahan dari lembar rincian HPP & Margin
+  /// (v0.28.2): harga adalah kolom bahan biasa — disimpan &
+  /// disinkronkan lewat jalur perubahan bahan yang sama
+  /// seperti Stok Bahan.
+  void _isiHargaBahan(Ingredient bahan, int hargaBaru) {
+    final b = _ingredients.where((x) => x.id == bahan.id).firstOrNull;
+    if (b == null || hargaBaru <= 0) return;
+    b.costPerUnit = hargaBaru;
+    _ingredientChanged();
+    if (mounted) {
+      tampilToast(context, 'Harga beli ${b.name} diisi ${rupiah(hargaBaru)} per ${b.unit}.', icon: Ikon.sell_outlined);
+    }
+  }
+
   /// Hapus cabang (v0.24.0, diminta Adnan): cabang dibuang
   /// dari daftar + id-nya dicatat di penanda hapus
   /// (cabangTerhapus) yang ikut sinkron — perangkat lain
@@ -2541,6 +2555,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onUbahHarga: _ubahHargaDariMargin,
         onAturResep: _bukaEditorMenuLangsung,
         onBukaResep: _bukaHalamanResep,
+        onIsiHargaBahan: _isiHargaBahan,
       ),
     ];
 

@@ -28,6 +28,7 @@ class HppMarginScreen extends StatefulWidget {
     required this.onUbahHarga,
     this.onAturResep,
     this.onBukaResep,
+    this.onIsiHargaBahan,
   });
 
   final List<MenuItem> menus;
@@ -51,6 +52,13 @@ class HppMarginScreen extends StatefulWidget {
   /// Buka halaman Resep Menu (daftar semua menu + status
   /// resepnya). Null = tombol tidak tampil.
   final VoidCallback? onBukaResep;
+
+  /// Isi harga beli satu bahan langsung dari lembar
+  /// rincian (v0.28.2 — Adnan mengetuk Americano-nya:
+  /// resep ada tapi harga bahan kosong, dan lembarnya
+  /// jalan buntu, tidak bisa mengedit apa pun dari sana).
+  /// Null = tombol Isi Harga tidak tampil.
+  final void Function(Ingredient bahan, int hargaBaru)? onIsiHargaBahan;
 
   @override
   State<HppMarginScreen> createState() => _HppMarginScreenState();
@@ -437,6 +445,7 @@ class _HppMarginScreenState extends State<HppMarginScreen> {
       batasCukup: widget.batasCukup,
       onUbahHarga: widget.onUbahHarga,
       onAturResep: widget.onAturResep,
+      onIsiHargaBahan: widget.onIsiHargaBahan,
     );
   }
 
@@ -632,50 +641,56 @@ void showDetailMarginSheet(
   required int batasCukup,
   required void Function(MenuItem menu, int hargaBaru) onUbahHarga,
   void Function(MenuItem menu)? onAturResep,
+  void Function(Ingredient bahan, int hargaBaru)? onIsiHargaBahan,
 }) {
   final menu = margin.menu;
-  final terhitung = margin.status == StatusMargin.terhitung;
   final hargaCtrl = TextEditingController(text: '${menu.price}');
-  final kebutuhan = kebutuhanBahan(menu, menus);
-  final bahanById = {for (final b in ingredients) b.id: b};
   showAppSheet<void>(
     context: context,
     isScrollControlled: true,
     builder: (sheetCtx) => StatefulBuilder(
       builder: (ctx, setSheet) {
+        // Hitung ULANG dari daftar terbaru setiap lembar
+        // dibangun lagi (v0.28.2): sesudah harga bahan diisi
+        // dari lembar ini juga, HPP & margin langsung terbaca
+        // tanpa menutup lembar.
+        final marginNow = hitungMarginMenu(menus: menus, ingredients: ingredients).firstWhere((m) => m.menu.id == menu.id, orElse: () => margin);
+        final terhitungNow = marginNow.status == StatusMargin.terhitung;
+        final kebutuhanNow = kebutuhanBahan(menu, menus);
+        final bahanByIdNow = {for (final b in ingredients) b.id: b};
         final hargaBaru = int.tryParse(hargaCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? menu.price;
-        final persenBaru = (terhitung && hargaBaru > 0) ? (hargaBaru - margin.hpp) / hargaBaru * 100 : null;
-        final saran = hargaUntukMargin(margin.hpp, targetMargin);
+        final persenBaru = (terhitungNow && hargaBaru > 0) ? (hargaBaru - marginNow.hpp) / hargaBaru * 100 : null;
+        final saran = hargaUntukMargin(marginNow.hpp, targetMargin);
         return FormSheet(
           title: menu.name,
           showClose: true,
           saveLabel: 'Simpan Harga',
           onSave: () {
-            if (terhitung && hargaBaru > 0 && hargaBaru != menu.price) {
+            if (terhitungNow && hargaBaru > 0 && hargaBaru != menu.price) {
               onUbahHarga(menu, hargaBaru);
             }
             Navigator.of(ctx).pop();
           },
           children: [
             BarisNilai(label: 'Harga jual sekarang', nilai: rupiah(menu.price)),
-            BarisNilai(label: 'HPP per porsi', nilai: terhitung ? rupiah(margin.hpp) : '—'),
+            BarisNilai(label: 'HPP per porsi', nilai: terhitungNow ? rupiah(marginNow.hpp) : '—'),
             BarisNilai(
               label: 'Untung per porsi',
-              nilai: terhitung ? rupiah(margin.untung) : '—',
+              nilai: terhitungNow ? rupiah(marginNow.untung) : '—',
               tebal: true,
-              warnaNilai: terhitung ? _warnaKelasTeks(kelasMargin(margin.persen, batasTipis: batasTipis, batasCukup: batasCukup)) : null,
+              warnaNilai: terhitungNow ? _warnaKelasTeks(kelasMargin(marginNow.persen, batasTipis: batasTipis, batasCukup: batasCukup)) : null,
             ),
-            BarisNilai(label: 'Margin sekarang', nilai: terhitung ? teksPersen(margin.persen) : 'Belum bisa dihitung'),
+            BarisNilai(label: 'Margin sekarang', nilai: terhitungNow ? teksPersen(marginNow.persen) : 'Belum bisa dihitung'),
             const SizedBox(height: AppSpacing.lg),
             const FormLabel('Rincian bahan'),
-            if (!terhitung) ...[
+            if (!terhitungNow) ...[
               Text(
-                margin.status == StatusMargin.tanpaResep
+                marginNow.status == StatusMargin.tanpaResep
                     ? 'Menu ini belum punya resep — jadi HPP & marginnya belum bisa dihitung. Isi resepnya lewat tombol di bawah.'
-                    : 'Resepnya ada, tapi ada harga beli bahan yang belum diisi. Lengkapi harga bahan dari Stok Bahan supaya HPP terbaca.',
+                    : 'Resepnya ada, tapi ada harga beli bahan yang belum diisi. Isi langsung di bawah ini — HPP langsung terhitung, tidak perlu ke Stok Bahan.',
                 style: AppText.body.copyWith(color: AppColors.muted),
               ),
-              if (margin.status == StatusMargin.tanpaResep && onAturResep != null) ...[
+              if (marginNow.status == StatusMargin.tanpaResep && onAturResep != null) ...[
                 const SizedBox(height: AppSpacing.lg),
                 PrimaryButton(
                   label: 'Atur Resep',
@@ -686,13 +701,46 @@ void showDetailMarginSheet(
                   },
                 ),
               ],
+              if (marginNow.status == StatusMargin.hargaBahanKosong) ...[
+                const SizedBox(height: AppSpacing.md),
+                for (final e in kebutuhanNow.entries)
+                  if ((bahanByIdNow[e.key]?.costPerUnit ?? 0) <= 0)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text('${bahanByIdNow[e.key]?.name ?? 'Bahan'} — harga belum diisi', style: AppText.body),
+                        ),
+                        if (onIsiHargaBahan != null)
+                          TextButton(
+                            onPressed: () async {
+                              final bahan = bahanByIdNow[e.key];
+                              if (bahan == null) return;
+                              await _mintaHargaBahan(ctx, bahan, onIsiHargaBahan);
+                              setSheet(() {});
+                            },
+                            child: const Text('Isi Harga'),
+                          ),
+                      ],
+                    ),
+                if (onAturResep != null)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        onAturResep(menu);
+                      },
+                      child: const Text('Ubah Resep'),
+                    ),
+                  ),
+              ],
             ]
             else ...[
-              for (final e in kebutuhan.entries)
+              for (final e in kebutuhanNow.entries)
                 BarisNilai(
-                  label: bahanById[e.key]?.name ?? 'Bahan',
-                  catatan: '${teksStok(e.value)} ${bahanById[e.key]?.unit ?? ''} × ${rupiah(bahanById[e.key]?.costPerUnit ?? 0)}',
-                  nilai: rupiah((e.value * (bahanById[e.key]?.costPerUnit ?? 0)).round()),
+                  label: bahanByIdNow[e.key]?.name ?? 'Bahan',
+                  catatan: '${teksStok(e.value)} ${bahanByIdNow[e.key]?.unit ?? ''} × ${rupiah(bahanByIdNow[e.key]?.costPerUnit ?? 0)}',
+                  nilai: rupiah((e.value * (bahanByIdNow[e.key]?.costPerUnit ?? 0)).round()),
                 ),
               if (menu.bundle.isNotEmpty)
                 Text('Menu paket: HPP dihitung dari bahan komponen-komponennya.', style: AppText.caption.copyWith(color: AppColors.muted)),
@@ -755,6 +803,42 @@ void showDetailMarginSheet(
       },
     ),
   ).whenComplete(() => disposeControllersLater([hargaCtrl]));
+}
+
+/// Minta harga beli satu bahan lewat dialog kecil —
+/// dipakai tombol Isi Harga di lembar rincian margin
+/// (v0.28.2). Harga tersimpan memanggil [onIsi]; lembar di
+/// belakangnya menghitung ulang sendiri.
+Future<void> _mintaHargaBahan(BuildContext context, Ingredient bahan, void Function(Ingredient bahan, int hargaBaru) onIsi) async {
+  final ctrl = TextEditingController();
+  final harga = await showDialog<int>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('Harga beli ${bahan.name}'),
+      content: TextField(
+        controller: ctrl,
+        keyboardType: TextInputType.number,
+        inputFormatters: [ThousandsFormatter()],
+        autofocus: true,
+        decoration: InputDecoration(prefixText: 'Rp ', hintText: 'per ${bahan.unit}'),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Batal')),
+        FilledButton(
+          onPressed: () {
+            final v = int.tryParse(ctrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+            Navigator.of(ctx).pop(v > 0 ? v : null);
+          },
+          child: const Text('Simpan'),
+        ),
+      ],
+    ),
+  );
+  // Buang pengendali SESUDAH dialog tutup (pola yang sama
+  // seperti lembar lain) — membuangnya saat dialog dibuat
+  // membuat kolomnya rusak 500 mdtk kemudian.
+  disposeControllersLater([ctrl]);
+  if (harga != null && harga > 0) onIsi(bahan, harga);
 }
 
 Color _warnaKelasTeks(KelasMargin k) => switch (k) {
