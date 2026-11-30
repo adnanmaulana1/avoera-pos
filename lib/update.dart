@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -5,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import 'theme.dart';
 import 'widgets.dart';
@@ -164,6 +166,97 @@ Future<File?> unduhApk(InfoUpdate info, {required void Function(double?) onProgr
   }
 }
 
+/// Ukuran berkas ramah baca: '512 KB', '24,7 MB'.
+String formatUkuran(int b) {
+  if (b < 0) return '…';
+  if (b < 1000) return '$b B';
+  if (b < 1000000) return '${(b / 1000).toStringAsFixed(0)} KB';
+  return '${(b / 1000000).toStringAsFixed(1).replaceAll('.', ',')} MB';
+}
+
+/// Kecepatan unduh ramah baca: '1,5 MB/dtk'.
+String formatKecepatan(int perDetik) => '${formatUkuran(perDetik)}/dtk';
+
+/// Sisa waktu ramah baca: '±45 dtk', '±2 mnt'.
+String formatSisaWaktu(int detik) {
+  if (detik < 0) return '…';
+  if (detik < 60) return '±$detik dtk';
+  return '±${(detik / 60).ceil()} mnt';
+}
+
+/// Keadaan unduhan dari mesin unduh latar Android
+/// (v0.28.0) — cermin peta yang dikirim sisi Kotlin.
+class StatusUnduh {
+  const StatusUnduh({required this.fase, required this.diterima, required this.total, required this.kecepatan, required this.kode, this.path, this.pesan});
+
+  /// 'menganggur' | 'mengunduh' | 'selesai' | 'gagal' | 'batal'
+  final String fase;
+  final int diterima;
+  final int total;
+  final int kecepatan;
+  final int kode;
+  final String? path;
+  final String? pesan;
+
+  double? get persen => total > 0 ? diterima / total : null;
+
+  factory StatusUnduh.dariPeta(Map<dynamic, dynamic> p) => StatusUnduh(
+        fase: p['fase'] as String? ?? 'menganggur',
+        diterima: (p['diterima'] as num?)?.toInt() ?? 0,
+        total: (p['total'] as num?)?.toInt() ?? -1,
+        kecepatan: (p['kecepatan'] as num?)?.toInt() ?? 0,
+        kode: (p['kode'] as num?)?.toInt() ?? -1,
+        path: p['path'] as String?,
+        pesan: p['pesan'] as String?,
+      );
+}
+
+/// Jembatan ke mesin unduh latar Android (v0.28.0 —
+/// LayananUnduhUpdate di sisi Kotlin): unduhan PARALEL
+/// 4 jalur dengan notifikasi progres, berjalan sebagai
+/// layanan latar depan sehingga aplikasi boleh ditutup.
+/// Kanal tidak tersedia (tes / bukan Android) → pemanggil
+/// jatuh ke pengunduh Dart lama [unduhApk]. Semua panggilan
+/// DIBATASI WAKTU: kanal yang tidak menjawab tidak boleh
+/// membuat dialog menunggu selamanya.
+class MesinUnduhNative {
+  static const _kanal = MethodChannel('avoera/update');
+  static const _peristiwa = EventChannel('avoera/update-events');
+
+  Stream<StatusUnduh> get arus => _peristiwa.receiveBroadcastStream().map((e) => StatusUnduh.dariPeta(e as Map));
+
+  /// Status terakhir dari sisi Android; null bila kanal
+  /// tidak menjawab dalam 3 detik / tidak terpasang.
+  Future<StatusUnduh?> status() async {
+    try {
+      final hasil = await _kanal.invokeMethod<dynamic>('status').timeout(const Duration(seconds: 3));
+      return hasil is Map ? StatusUnduh.dariPeta(hasil) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// True hanya bila sisi Android BENAR menjawab mulai —
+  /// jawaban kosong / lewat 5 detik (kanal tidak terpasang,
+  /// mis. di tes) dibaca sebagai tidak tersedia.
+  Future<bool> mulai(String url, int kode) async {
+    try {
+      final hasil = await _kanal.invokeMethod('mulai', {'url': url, 'kode': kode}).timeout(const Duration(seconds: 5));
+      return hasil == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> batal() async {
+    try {
+      await _kanal.invokeMethod('batal').timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // Kanal hilang: tidak ada yang perlu dibatalkan.
+    }
+  }
+}
+
 const _kanalPasang = MethodChannel('avoera/installer');
 
 /// Minta Android membuka pemasang untuk APK ini (pengguna
@@ -247,8 +340,19 @@ class BannerUpdate extends StatelessWidget {
 }
 
 /// Dialog unduh APK dengan penunjuk kemajuan. Sesudah unduhan
-/// selesai, pemasang Android langsung diminta membuka. Tiga
-/// ujung (v0.10.12 — dialog lama cuma bisa bilang "gagal,
+/// selesai, pemasang Android langsung diminta membuka.
+///
+/// v0.28.0 (diminta Adnan: unduhan harus paralel, memakai
+/// notifikasi, dan bisa berjalan di latar belakang): tanpa
+/// jahitan uji, dialog ini menggerakkan MESIN UNDUH LATAR
+/// Android ([MesinUnduhNative] → LayananUnduhUpdate) —
+/// unduhan 4 jalur paralel yang bisa dilanjutkan, notifikasi
+/// progres sistem, dan layanan latar depan sehingga dialog
+/// boleh ditutup & aplikasi boleh dimatikan di tengah
+/// unduhan. Kanal native tidak tersedia → jatuh ke
+/// pengunduh Dart lama di bawah ini.
+///
+/// Tiga ujung (v0.10.12 — dialog lama cuma bisa bilang "gagal,
 /// coba dari Pengaturan", yang dikeluhkan Adnan):
 /// - pemasang terbuka → dialog menutup;
 /// - izin pasang belum ada → penjelasan + tombol 'Pasang'
@@ -279,10 +383,92 @@ class _DialogUnduhUpdateState extends State<DialogUnduhUpdate> {
   /// kecil di fase 'gagal' supaya terbaca di tangkapan layar.
   String? _detailGagal;
 
+  /// Mode mesin unduh latar (v0.28.0): true sesudah layanan
+  /// Android berhasil dimulai. Mode ini dialog BOLEH ditutup
+  /// di tengah unduhan — unduhannya jalan terus di latar.
+  bool _modeNative = false;
+  StatusUnduh? _statusNative;
+  StreamSubscription<StatusUnduh>? _langganan;
+  bool _selesaiDitangani = false;
+  final MesinUnduhNative _mesin = MesinUnduhNative();
+
   @override
   void initState() {
     super.initState();
-    _jalankan();
+    // Jahitan uji terpasang → jalur lama persis seperti
+    // sebelumnya. Tanpa jahitan → mesin unduh latar dulu,
+    // jatuh ke jalur lama bila kanalnya tidak tersedia.
+    if (widget.unduhFn != null) {
+      _jalankan();
+    } else {
+      _jalankanNative();
+    }
+  }
+
+  @override
+  void dispose() {
+    _langganan?.cancel();
+    super.dispose();
+  }
+
+  /// Jalur mesin unduh latar (v0.28.0): minta izin
+  /// notifikasi, sambungkan ke aliran status, lalu mulai
+  /// (atau sambung ke unduhan versi ini yang sudah jalan /
+  /// sudah selesai dari notifikasi).
+  Future<void> _jalankanNative() async {
+    // Izin notifikasi diminta SAMBIL JALAN, tidak ditunggu:
+    // unduhan tidak boleh bergantung pada jawaban izin
+    // (tanpa izin pun layanan tetap jalan, hanya
+    // notifikasinya yang tidak tampil di Android 13+).
+    unawaited(Permission.notification.request().catchError((_) => PermissionStatus.denied));
+    try {
+      final awal = await _mesin.status();
+      _langganan = _mesin.arus.listen(_terimaStatus, onError: (_) {});
+      if (awal != null && awal.kode == widget.info.kode && awal.fase == 'selesai' && awal.path != null) {
+        _file = File(awal.path!);
+        _selesaiDitangani = true;
+        await _cobaPasang();
+        return;
+      }
+      if (awal == null || awal.kode != widget.info.kode || awal.fase != 'mengunduh') {
+        final ok = await _mesin.mulai(urlApkUntukPerangkat(widget.info, Abi.current()), widget.info.kode);
+        if (!ok) throw StateError('mesin unduh tidak menjawab');
+      }
+      if (mounted) setState(() => _modeNative = true);
+    } catch (_) {
+      // Batalkan langganan TANPA menunggu jawabannya:
+      // pembatalan EventChannel meminta balasan sisi
+      // platform — menunggunya bisa menggantung jalur
+      // cadangan ini tepat saat ia dibutuhkan.
+      final langganan = _langganan;
+      if (langganan != null) unawaited(langganan.cancel());
+      _langganan = null;
+      await _jalankan();
+    }
+  }
+
+  void _terimaStatus(StatusUnduh s) {
+    if (!mounted || s.kode != widget.info.kode) return;
+    switch (s.fase) {
+      case 'mengunduh':
+        setState(() {
+          _modeNative = true;
+          _statusNative = s;
+          _progres = s.persen;
+        });
+      case 'selesai':
+        if (_selesaiDitangani || s.path == null) return;
+        _selesaiDitangani = true;
+        _file = File(s.path!);
+        _cobaPasang();
+      case 'gagal':
+        setState(() {
+          _fase = 'unduh-gagal';
+          _detailGagal = s.pesan;
+        });
+      case 'batal':
+        Navigator.of(context).pop();
+    }
   }
 
   Future<void> _jalankan() async {
@@ -318,13 +504,25 @@ class _DialogUnduhUpdateState extends State<DialogUnduhUpdate> {
 
   @override
   Widget build(BuildContext context) {
-    final sedangUnduh = _fase == 'unduh';
+    // Mode native: dialog boleh ditutup kapan pun —
+    // unduhannya jalan terus di latar belakang. Mode lama:
+    // dialog terkunci selama mengunduh (perilaku lama).
     return PopScope(
-      canPop: !sedangUnduh,
+      canPop: _modeNative || _fase != 'unduh',
       child: AlertDialog(
         title: Text('Memperbarui ke v${widget.info.nama}'),
         content: switch (_fase) {
-          'unduh-gagal' => Text('Unduhan gagal. Periksa koneksi internet, lalu coba lagi.', style: AppText.body),
+          'unduh-gagal' => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Unduhan gagal. Periksa koneksi internet, lalu coba lagi.', style: AppText.body),
+                if (_detailGagal != null) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(_detailGagal!, style: AppText.caption.copyWith(color: AppColors.muted)),
+                ],
+              ],
+            ),
           'izin' => Text(
               'Unduhan selesai. Android meminta izin sekali saja agar Avorea boleh memasang pembaruannya sendiri — halaman izin sudah dibuka. Aktifkan "Izinkan dari sumber ini", kembali ke sini, lalu ketuk Pasang.',
               style: AppText.body,
@@ -350,13 +548,50 @@ class _DialogUnduhUpdateState extends State<DialogUnduhUpdate> {
                 ),
                 const SizedBox(height: AppSpacing.md),
                 LinearProgressIndicator(value: _progres),
+                if (_modeNative && _statusNative != null && _statusNative!.total > 0) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    '${formatUkuran(_statusNative!.diterima)} dari ${formatUkuran(_statusNative!.total)}'
+                    '${_statusNative!.kecepatan > 0 ? ' · ${formatKecepatan(_statusNative!.kecepatan)} · sisa ${formatSisaWaktu(((_statusNative!.total - _statusNative!.diterima) / _statusNative!.kecepatan).round())}' : ''}',
+                    style: AppText.caption.copyWith(color: AppColors.muted),
+                  ),
+                ],
                 const SizedBox(height: AppSpacing.sm),
-                Text('Sesudah unduhan selesai, tekan "Pasang" di jendela Android.', style: AppText.caption.copyWith(color: AppColors.muted)),
+                Text(
+                  _modeNative
+                      ? 'Unduhan berjalan di latar belakang — aplikasi boleh ditutup, progresnya juga tampil di notifikasi. Sesudah selesai, tekan "Pasang" di jendela Android.'
+                      : 'Sesudah unduhan selesai, tekan "Pasang" di jendela Android.',
+                  style: AppText.caption.copyWith(color: AppColors.muted),
+                ),
               ],
             ),
         },
         actions: [
-          if (_fase == 'unduh-gagal') TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Tutup')),
+          if (_fase == 'unduh' && _modeNative) ...[
+            TextButton(
+              onPressed: () async {
+                await _mesin.batal();
+                if (context.mounted) Navigator.of(context).pop();
+              },
+              child: const Text('Batalkan'),
+            ),
+            TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Tutup')),
+          ],
+          if (_fase == 'unduh-gagal') ...[
+            TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Tutup')),
+            if (_modeNative)
+              FilledButton(
+                onPressed: () {
+                  setState(() {
+                    _fase = 'unduh';
+                    _detailGagal = null;
+                    _selesaiDitangani = false;
+                  });
+                  _jalankanNative();
+                },
+                child: const Text('Coba Lagi'),
+              ),
+          ],
           if (_fase == 'izin' || _fase == 'gagal') ...[
             TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Tutup')),
             FilledButton(onPressed: _cobaPasang, child: Text(_fase == 'izin' ? 'Pasang' : 'Coba Lagi')),

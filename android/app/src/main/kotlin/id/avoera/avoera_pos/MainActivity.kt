@@ -4,10 +4,12 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
@@ -47,6 +49,25 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     private fun deskripsi(e: Exception): String =
         "${e.javaClass.simpleName}: ${e.message ?: "(tanpa pesan)"}"
+
+    /// Ketukan notifikasi "pembaruan siap dipasang" membawa
+    /// jalur APK-nya sebagai ekstra intent (v0.28.0) — buka
+    /// pemasangnya langsung dari sini.
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        tanganiIntentPasang(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        tanganiIntentPasang(intent)
+    }
+
+    private fun tanganiIntentPasang(intent: Intent?) {
+        val path = intent?.getStringExtra(EKSTRA_PASANG_PATH) ?: return
+        intent.removeExtra(EKSTRA_PASANG_PATH)
+        bukaPemasangDariNotifikasi(this, path)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -133,5 +154,58 @@ class MainActivity : FlutterActivity() {
                     result.error("BUKA", deskripsi(e), null)
                 }
             }
+        // Kanal mesin unduh pembaruan latar (v0.28.0):
+        // Dart memulai/membatalkan LayananUnduhUpdate dan
+        // membaca status terakhirnya; progres mengalir lewat
+        // kanal peristiwa 'avoera/update-events'.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "avoera/update")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "mulai" -> {
+                        val url = call.argument<String>("url")
+                        val kode = call.argument<Int>("kode")
+                        if (url.isNullOrEmpty() || kode == null) {
+                            result.error("ARG", "url/kode kosong", null)
+                        } else {
+                            try {
+                                val intent = Intent(this, LayananUnduhUpdate::class.java).apply {
+                                    putExtra("url", url)
+                                    putExtra("kode", kode)
+                                }
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                    startForegroundService(intent)
+                                } else {
+                                    startService(intent)
+                                }
+                                result.success(true)
+                            } catch (e: Exception) {
+                                result.error("MULAI", deskripsi(e), null)
+                            }
+                        }
+                    }
+                    "batal" -> {
+                        StatusUnduhUpdate.batalDiminta = true
+                        result.success(true)
+                    }
+                    "status" -> result.success(StatusUnduhUpdate.peta())
+                    else -> result.notImplemented()
+                }
+            }
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "avoera/update-events")
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                private var pendengar: ((Map<String, Any?>) -> Unit)? = null
+
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    val p: (Map<String, Any?>) -> Unit = { peta -> events?.success(peta) }
+                    pendengar = p
+                    StatusUnduhUpdate.pendengar.add(p)
+                    events?.success(StatusUnduhUpdate.peta())
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    pendengar?.let { StatusUnduhUpdate.pendengar.remove(it) }
+                    pendengar = null
+                }
+            })
     }
 }
