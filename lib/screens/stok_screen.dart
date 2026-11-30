@@ -21,6 +21,7 @@ class StokScreen extends StatefulWidget {
     required this.onDelete,
     this.onBarangMasuk,
     this.onOpname,
+    this.onOpnameBanyak,
     this.onBukaRiwayat,
     this.onSatuanResepBerubah,
     this.queryAwal,
@@ -46,6 +47,12 @@ class StokScreen extends StatefulWidget {
   /// Modul Gudang (v0.10.0): barang masuk, opname, riwayat mutasi.
   final void Function(Ingredient bahan, double jumlah, int hargaBeli, String catatan)? onBarangMasuk;
   final void Function(Ingredient bahan, double stokFisik, String catatan)? onOpname;
+
+  /// Halaman opname sekaligus (v0.32.0): bila diisi, ubin
+  /// Opname membuka halaman daftar semua bahan; [onOpname]
+  /// (formulir satu bahan) jadi cadangan untuk pemakaian
+  /// langsung tanpa cangkang.
+  final VoidCallback? onOpnameBanyak;
   final VoidCallback? onBukaRiwayat;
 
   @override
@@ -153,7 +160,13 @@ class _StokScreenState extends State<StokScreen> {
                     child: _UbinAksi(
                       ikon: Ikon.fact_check_outlined,
                       label: 'Opname',
-                      onTap: () => showOpnameSheet(context, ingredients: widget.ingredients, onSimpan: widget.onOpname!),
+                      onTap: () {
+                        if (widget.onOpnameBanyak != null) {
+                          widget.onOpnameBanyak!();
+                        } else if (widget.onOpname != null) {
+                          showOpnameSheet(context, ingredients: widget.ingredients, onSimpan: widget.onOpname!);
+                        }
+                      },
                     ),
                   ),
                   const SizedBox(width: AppSpacing.sm),

@@ -24,6 +24,7 @@ import 'screens/meja_screen.dart';
 import 'screens/dapur_screen.dart';
 import 'screens/laporan_screen.dart';
 import 'screens/stok_screen.dart';
+import 'screens/opname_screen.dart';
 import 'screens/pengaturan_screen.dart';
 import 'screens/resep_screen.dart';
 import 'screens/kelola_menu_screen.dart';
@@ -935,6 +936,34 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _tandaiKotor('ingredients');
     _jadwalkanSinkron();
     tampilToast(context, 'Opname ${ing.name} tersimpan.', icon: Ikon.fact_check_outlined);
+  }
+
+  /// Buka halaman opname sekaligus (v0.32.0).
+  void _openOpname() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => OpnameScreen(ingredients: _ingredients, onSimpan: _opnameBanyak)),
+    );
+  }
+
+  /// Terapkan hasil opname sekaligus: tiap baris berubah
+  /// stoknya disamakan + tercatat sebagai mutasi opname
+  /// dengan catatan bersama.
+  void _opnameBanyak(List<IsiOpname> isi, String catatan) {
+    if (isi.isEmpty) return;
+    // Selisih dihitung dari stok LAMA, sebelum disamakan.
+    final baris = [for (final i in isi) (bahan: i.bahan, selisih: i.fisik - i.bahan.stock, fisik: i.fisik)];
+    setState(() {
+      for (final b in baris) {
+        b.bahan.stock = b.fisik;
+      }
+    });
+    for (final b in baris) {
+      _catatMutasi(b.bahan, 'opname', b.selisih, catatan: catatan.isEmpty ? 'Opname sekaligus' : catatan);
+    }
+    LocalStore.saveIngredients(_ingredients);
+    _tandaiKotor('ingredients');
+    _jadwalkanSinkron();
+    tampilToast(context, 'Opname tersimpan: ${isi.length} bahan disesuaikan.', icon: Ikon.fact_check_outlined);
   }
 
   // ---------- CRUD: Stok bahan ----------
@@ -2564,6 +2593,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         queryAwalKode: _stokFokusKode,
         onBarangMasuk: _barangMasuk,
         onOpname: _opname,
+        onOpnameBanyak: _openOpname,
         onSatuanResepBerubah: _satuanResepBerubah,
         onBukaRiwayat: () => Navigator.of(context).push(
           MaterialPageRoute(builder: (_) => RiwayatMutasiScreen(mutasi: _mutasi, ingredients: _ingredients)),

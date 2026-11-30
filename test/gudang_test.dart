@@ -96,17 +96,19 @@ void main() {
     expect(data.ingredients.firstWhere((i) => i.id == bahan.id).stock, stokAwal + 5, reason: 'Stok harus bertambah 5');
     expect(data.mutasi.any((m) => m.jenis == 'masuk' && m.ingredientId == bahan.id && m.jumlah == 5), isTrue, reason: 'Mutasi masuk harus tercatat');
 
-    // --- Opname: fisik = stok sekarang - 2 ---
+    // --- Opname sekaligus (v0.32.0): halaman daftar, isi
+    // kolom bahan ini, fisik = stok sekarang - 2 ---
     final stokNow = stokAwal + 5;
+    // Toast barang masuk harus sudah hilang dulu — di waktu
+    // nyata ia lenyap sendiri; di waktu uji ia bisa masih
+    // melayang menutupi tombol halaman berikutnya.
+    await tester.pump(const Duration(seconds: 5));
     await tester.tap(find.text('Opname'));
     await tester.pumpAndSettle();
-    await tester.tap(inSheet(find.text('Pilih bahan…')));
+    expect(find.text('Opname Stok'), findsOneWidget);
+    await tester.enterText(find.byKey(ValueKey('fisik-${bahan.id}')), '${stokNow - 2}');
     await tester.pumpAndSettle();
-    await tester.tap(inTopSheet(find.text(bahan.name)));
-    await tester.pumpAndSettle();
-    await tester.enterText(inSheet(find.byType(TextField)).at(0), '${stokNow - 2}');
-    await tester.pumpAndSettle();
-    await tester.tap(inSheet(find.text('Simpan Opname')));
+    await tester.tap(find.text('Simpan Opname'));
     await tester.pumpAndSettle();
 
     data = await LocalStore.load();

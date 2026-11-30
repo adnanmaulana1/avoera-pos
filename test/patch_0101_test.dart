@@ -52,21 +52,25 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('Sheet opname tertutup tiga cara: X, ketuk luar, kembali', (tester) async {
+  // Kendaraan uji diganti dari sheet opname ke sheet barang
+  // masuk (v0.32.0): ubin Opname kini membuka HALAMAN opname
+  // sekaligus, bukan sheet lagi — maksud uji ini (sheet modal
+  // tertutup 3 cara) tidak berubah.
+  testWidgets('Sheet barang masuk tertutup tiga cara: X, ketuk luar, kembali', (tester) async {
     await pumpApp(tester, size: const Size(1280, 800));
     await tester.tap(find.text('Stok Bahan').last);
     await tester.pumpAndSettle();
 
     // Cara 1: tombol X.
-    await tester.tap(find.text('Opname'));
+    await tester.tap(find.text('Barang Masuk'));
     await tester.pumpAndSettle();
-    expect(inSheet(find.text('Opname Stok')), findsOneWidget);
+    expect(inSheet(find.text('Barang Masuk')), findsOneWidget);
     await tester.tap(inSheet(find.byIcon(Ikon.close)));
     await tester.pumpAndSettle();
     expect(find.byType(BottomSheet), findsNothing);
 
     // Cara 2: ketuk di luar area sheet.
-    await tester.tap(find.text('Opname'));
+    await tester.tap(find.text('Barang Masuk'));
     await tester.pumpAndSettle();
     expect(find.byType(BottomSheet), findsOneWidget);
     await tester.tapAt(const Offset(640, 40));
@@ -74,7 +78,7 @@ void main() {
     expect(find.byType(BottomSheet), findsNothing);
 
     // Cara 3: tombol kembali sistem.
-    await tester.tap(find.text('Opname'));
+    await tester.tap(find.text('Barang Masuk'));
     await tester.pumpAndSettle();
     expect(find.byType(BottomSheet), findsOneWidget);
     await tester.binding.handlePopRoute();
