@@ -4,13 +4,13 @@ import 'package:avoera_pos/ikon.dart';
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.28.2';
+const appVersion = '0.29.0';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 73;
+const appBuild = 74;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -372,11 +372,52 @@ class MenuItem {
 /// bila [m] bundle — gabungan resep semua komponennya (dikali
 /// jumlah komponen). Bundle di dalam bundle tidak diperluas lagi
 /// (satu tingkat) supaya tidak ada lingkaran tak berujung.
-Map<String, double> kebutuhanBahan(MenuItem m, List<MenuItem> semuaMenu) {
+/// Keluarga satuan yang bisa saling tukar (v0.29.0): berat
+/// (kg/gram) dan isi (liter/ml). Nilai = besar satuan dalam
+/// satuan dasar keluarganya (gram / ml).
+const _keluargaSatuan = <String, String>{'kg': 'berat', 'gram': 'berat', 'liter': 'isi', 'ml': 'isi'};
+const _nilaiDasarSatuan = <String, double>{'kg': 1000, 'gram': 1, 'liter': 1000, 'ml': 1};
+
+/// Pengali dari satuan resep ke satuan stok: takaran 15
+/// (gram) pada bahan bersatuan kg menjadi 15 × 0,001 =
+/// 0,015 (kg). Satuan sama / keluarga beda / satuan tak
+/// dikenal → 1 (tanpa konversi).
+double faktorSatuanKeStok(String satuanResep, String unit) {
+  if (satuanResep == unit) return 1;
+  final keluarga = _keluargaSatuan[unit];
+  if (keluarga == null || _keluargaSatuan[satuanResep] != keluarga) return 1;
+  return _nilaiDasarSatuan[satuanResep]! / _nilaiDasarSatuan[unit]!;
+}
+
+/// Pengali konversi takaran resep bahan ini ke satuan
+/// stoknya.
+double faktorResepKeStok(Ingredient b) => faktorSatuanKeStok(b.satuanResep, b.unit);
+
+/// Pilihan satuan resep yang masuk akal untuk satuan stok
+/// ini: kg → [kg, gram], liter → [liter, ml], lainnya
+/// kosong (resep ditulis dalam satuan stoknya langsung).
+List<String> pilihanSatuanResep(String unit) => switch (unit) {
+      'kg' => const ['kg', 'gram'],
+      'liter' => const ['liter', 'ml'],
+      _ => const <String>[],
+    };
+
+/// Kebutuhan bahan satu porsi menu, DALAM SATUAN STOK.
+/// Bila [ingredients] diberikan, takaran resep dikonversi
+/// dari satuan resep tiap bahan ke satuan stoknya
+/// (gram → kg dst.) — pemotong stok & penghitung HPP wajib
+/// memberikannya. Tanpa [ingredients], takaran mentah.
+Map<String, double> kebutuhanBahan(MenuItem m, List<MenuItem> semuaMenu, {List<Ingredient>? ingredients}) {
+  final faktor = <String, double>{};
+  if (ingredients != null) {
+    for (final b in ingredients) {
+      faktor[b.id] = faktorResepKeStok(b);
+    }
+  }
   final hasil = <String, double>{};
   void tambah(RecipeLine r, double kali) {
     if (r.qty <= 0) return;
-    hasil[r.ingredientId] = (hasil[r.ingredientId] ?? 0) + r.qty * kali;
+    hasil[r.ingredientId] = (hasil[r.ingredientId] ?? 0) + r.qty * kali * (faktor[r.ingredientId] ?? 1);
   }
 
   if (m.isBundle) {
@@ -399,7 +440,7 @@ Map<String, double> kebutuhanBahan(MenuItem m, List<MenuItem> semuaMenu) {
 /// Bundle = jumlah HPP komponen × jumlahnya. Bahan yang harga
 /// belinya belum diisi menyumbang 0.
 int hppMenu(MenuItem m, List<MenuItem> semuaMenu, List<Ingredient> bahan) {
-  final kebutuhan = kebutuhanBahan(m, semuaMenu);
+  final kebutuhan = kebutuhanBahan(m, semuaMenu, ingredients: bahan);
   var total = 0;
   kebutuhan.forEach((idBahan, qty) {
     final b = bahan.where((i) => i.id == idBahan);
@@ -671,8 +712,9 @@ enum StockStatus { aman, kritis, habis }
 enum StatusSinkron { belumDiatur, menyinkron, tersinkron, gagal }
 
 class Ingredient {
-  Ingredient({String? id, required this.name, required this.stock, required this.unit, required this.minStock, required this.maxStock, this.costPerUnit = 0})
-      : id = id ?? 'b${name.hashCode.abs()}';
+  Ingredient({String? id, required this.name, required this.stock, required this.unit, required this.minStock, required this.maxStock, this.costPerUnit = 0, String? satuanResep})
+      : id = id ?? 'b${name.hashCode.abs()}',
+        satuanResep = (satuanResep == null || satuanResep.isEmpty) ? unit : satuanResep;
 
   /// Id stabil untuk sinkronisasi (data lama diturunkan dari nama).
   final String id;
@@ -681,6 +723,13 @@ class Ingredient {
   String unit;
   double minStock;
   double maxStock;
+
+  /// Satuan penulisan takaran resep per porsi (v0.29.0,
+  /// permintaan Adnan: resep jangan ditulis dalam kg).
+  /// Stok tetap tercatat dalam [unit] (kg/liter); takaran
+  /// resep boleh lebih kecil (gram/ml) dan dikonversi
+  /// otomatis saat memotong stok & menghitung HPP.
+  String satuanResep;
 
   /// Harga beli per satuan (Rp) — dasar hitung HPP menu dari
   /// resep (permintaan Adnan 2026-11-15). 0 = belum diisi.
@@ -694,6 +743,7 @@ class Ingredient {
         'minStock': minStock,
         'maxStock': maxStock,
         'costPerUnit': costPerUnit,
+        'satuanResep': satuanResep,
       };
 
   factory Ingredient.fromJson(Map<String, dynamic> j) => Ingredient(
@@ -704,6 +754,7 @@ class Ingredient {
         minStock: (j['minStock'] as num).toDouble(),
         maxStock: (j['maxStock'] as num).toDouble(),
         costPerUnit: (j['costPerUnit'] as num?)?.toInt() ?? 0,
+        satuanResep: j['satuanResep'] as String?,
       );
   StockStatus get status {
     if (stock <= 0) return StockStatus.habis;

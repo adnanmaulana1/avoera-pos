@@ -10,12 +10,16 @@ import '../ikon.dart';
 /// Kelola Stok Bahan: tambah, ubah (nama, jumlah, satuan, batas), hapus.
 /// Perubahan langsung tampil di layar Stok & Laporan, tersimpan permanen.
 class KelolaStokScreen extends StatefulWidget {
-  const KelolaStokScreen({super.key, required this.ingredients, required this.onAdd, required this.onChanged, required this.onDelete});
+  const KelolaStokScreen({super.key, required this.ingredients, required this.onAdd, required this.onChanged, required this.onDelete, this.onSatuanResepBerubah});
 
   final List<Ingredient> ingredients;
   final ValueChanged<Ingredient> onAdd;
   final VoidCallback onChanged;
   final ValueChanged<Ingredient> onDelete;
+
+  /// Dipanggil bila satuan resep sebuah bahan berubah —
+  /// cangkang mengonversi takaran resep semua menu.
+  final void Function(Ingredient bahan, String satuanLama)? onSatuanResepBerubah;
 
   @override
   State<KelolaStokScreen> createState() => _KelolaStokScreenState();
@@ -97,6 +101,7 @@ class _KelolaStokScreenState extends State<KelolaStokScreen> {
       onAdd: widget.onAdd,
       onChanged: widget.onChanged,
       onDelete: widget.onDelete,
+      onSatuanResepBerubah: widget.onSatuanResepBerubah,
     );
     if (mounted) setState(() {});
   }
@@ -113,6 +118,7 @@ Future<void> showIngredientEditor(
   required ValueChanged<Ingredient> onAdd,
   required VoidCallback onChanged,
   required ValueChanged<Ingredient> onDelete,
+  void Function(Ingredient bahan, String satuanLama)? onSatuanResepBerubah,
 }) async {
   final ing = initial;
   final nameCtrl = TextEditingController(text: ing?.name ?? '');
@@ -121,8 +127,11 @@ Future<void> showIngredientEditor(
   final minCtrl = TextEditingController(text: ing == null ? '' : _qtyText(ing.minStock));
   final maxCtrl = TextEditingController(text: ing == null ? '' : _qtyText(ing.maxStock));
   final costCtrl = TextEditingController(text: ing == null || ing.costPerUnit == 0 ? '' : ThousandsFormatter.format(ing.costPerUnit));
+  // Satuan penulisan resep (v0.29.0): bawaan mengikuti
+  // satuan stok; untuk kg/liter bisa dipilih gram/ml.
+  var satuanResepPilihan = ing?.satuanResep ?? '';
   String? error;
-  String snapshot() => [nameCtrl.text, stockCtrl.text, unitCtrl.text, minCtrl.text, maxCtrl.text, costCtrl.text].join('|');
+  String snapshot() => [nameCtrl.text, stockCtrl.text, unitCtrl.text, minCtrl.text, maxCtrl.text, costCtrl.text, satuanResepPilihan].join('|');
   final awal = snapshot();
 
   await showAppSheet<void>(
@@ -131,6 +140,8 @@ Future<void> showIngredientEditor(
     isDismissible: false,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setSheet) {
+        final pilihanResep = pilihanSatuanResep(unitCtrl.text.trim());
+        final satuanResepEfektif = pilihanResep.contains(satuanResepPilihan) ? satuanResepPilihan : (pilihanResep.isEmpty ? unitCtrl.text.trim() : pilihanResep.first);
         return GuardBack(
           dirty: () => snapshot() != awal,
           child: FormSheet(
@@ -171,15 +182,18 @@ Future<void> showIngredientEditor(
               }
               final cost = int.tryParse(costCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
               if (ing == null) {
-                onAdd(Ingredient(name: name, stock: stock, unit: unit, minStock: min, maxStock: max, costPerUnit: cost));
+                onAdd(Ingredient(name: name, stock: stock, unit: unit, minStock: min, maxStock: max, costPerUnit: cost, satuanResep: satuanResepEfektif));
               } else {
+                final satuanLama = ing.satuanResep;
                 ing.name = name;
                 ing.stock = stock;
                 ing.unit = unit;
                 ing.minStock = min;
                 ing.maxStock = max;
                 ing.costPerUnit = cost;
+                ing.satuanResep = satuanResepEfektif;
                 onChanged();
+                if (satuanLama != satuanResepEfektif) onSatuanResepBerubah?.call(ing, satuanLama);
               }
               Navigator.of(ctx).pop();
             },
@@ -210,7 +224,7 @@ Future<void> showIngredientEditor(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const FormLabel('Satuan'),
-                        TextField(controller: unitCtrl, decoration: const InputDecoration(hintText: 'kg / liter / pcs')),
+                        TextField(controller: unitCtrl, onChanged: (_) => setSheet(() {}), decoration: const InputDecoration(hintText: 'kg / liter / pcs')),
                       ],
                     ),
                   ),
@@ -256,6 +270,23 @@ Future<void> showIngredientEditor(
                 'Batas kritis = angka peringatan "stok mau habis". Stok maksimal = patokan bar penuh di layar Stok.',
                 style: AppText.caption.copyWith(color: AppColors.muted),
               ),
+              if (pilihanResep.length > 1) ...[
+                const SizedBox(height: AppSpacing.lg),
+                const FormLabel('Satuan Resep — takaran per porsi'),
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: [
+                    for (final p in pilihanResep)
+                      AppChip(label: p, selected: satuanResepEfektif == p, onSelected: (_) => setSheet(() => satuanResepPilihan = p)),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  'Takaran resep per porsi ditulis dalam satuan ini — kopi lebih gampang ditulis 15 gram daripada 0,015 kg. Stok tetap tercatat dalam satuan stok dan dikonversi otomatis. Mengganti pilihan ini menyesuaikan takaran resep yang sudah ada.',
+                  style: AppText.caption.copyWith(color: AppColors.muted),
+                ),
+              ],
               const SizedBox(height: AppSpacing.lg),
               const FormLabel('Harga Beli per Satuan (Rp)'),
               TextField(

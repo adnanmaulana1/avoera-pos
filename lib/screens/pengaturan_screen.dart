@@ -40,6 +40,7 @@ class PengaturanScreen extends StatelessWidget {
     required this.onOpenBranchWizard,
     this.onEditBranch,
     this.onDeleteBranch,
+    this.onOpenCabang,
     required this.businessPhotoPath,
     required this.cloudSyncEnabled,
     required this.onCloudSyncChanged,
@@ -97,6 +98,12 @@ class PengaturanScreen extends StatelessWidget {
   /// tampil. Tombolnya sendiri hanya muncul untuk cabang
   /// yang tidak aktif dan bukan satu-satunya cabang.
   final ValueChanged<Branch>? onDeleteBranch;
+
+  /// Buka halaman Cabang khusus (v0.29.0). Bila diisi,
+  /// bagian Cabang di Pengaturan tampil ringkas (satu baris
+  /// masuk ke halaman itu); bila null, daftar cabang penuh
+  /// tampil di sini seperti sebelumnya.
+  final VoidCallback? onOpenCabang;
 
   /// Foto usaha (berkas lokal) untuk kartu profil; null = ikon.
   final String? businessPhotoPath;
@@ -184,6 +191,24 @@ class PengaturanScreen extends StatelessWidget {
         const SizedBox(height: AppSpacing.xl),
         const SectionTitle('Cabang'),
         const SizedBox(height: AppSpacing.sm),
+        if (onOpenCabang != null)
+          AppCard(
+            padding: EdgeInsets.zero,
+            child: Material(
+              type: MaterialType.transparency,
+              child: ListTile(
+                leading: const Icon(Ikon.storefront_outlined, color: AppColors.accentDark),
+                title: Text('Daftar Cabang', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                  '${branches.length} cabang · aktif: ${branches.where((b) => b.id == activeBranchId).map((b) => b.name).firstOrNull ?? '-'} · tarik data semua cabang',
+                  style: AppText.small.copyWith(color: AppColors.muted),
+                ),
+                trailing: Icon(Ikon.chevron_right, color: AppColors.muted),
+                onTap: onOpenCabang,
+              ),
+            ),
+          )
+        else
         AppCard(
           padding: EdgeInsets.zero,
           child: Material(

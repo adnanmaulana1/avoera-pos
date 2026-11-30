@@ -39,6 +39,7 @@ import 'screens/gudang_screen.dart';
 import 'screens/neraca_screen.dart';
 import 'screens/arus_kas_screen.dart';
 import 'screens/kas_screen.dart';
+import 'screens/cabang_screen.dart';
 import 'screens/arus_stok_screen.dart';
 import 'screens/persediaan_screen.dart';
 import 'screens/pembelian_screen.dart';
@@ -995,7 +996,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _openKelolaStok() => Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) => KelolaStokScreen(ingredients: _ingredients, onAdd: _addIngredient, onChanged: _ingredientChanged, onDelete: _deleteIngredient),
+          builder: (_) => KelolaStokScreen(ingredients: _ingredients, onAdd: _addIngredient, onChanged: _ingredientChanged, onDelete: _deleteIngredient, onSatuanResepBerubah: _satuanResepBerubah),
         ),
       );
 
@@ -1033,7 +1034,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         for (final l in lama.lines) {
           final menu = _menus.where((m) => m.name == l.nama).firstOrNull;
           if (menu == null) continue;
-          kebutuhanBahan(menu, _menus).forEach((idBahan, qty) {
+          kebutuhanBahan(menu, _menus, ingredients: _ingredients).forEach((idBahan, qty) {
             kebutuhan[idBahan] = (kebutuhan[idBahan] ?? 0) + qty * l.qty;
           });
         }
@@ -1536,7 +1537,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ),
       );
 
-  void _openBranchWizard() => Navigator.of(context).push(
+  Future<void> _openBranchWizard() => Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => BranchWizardScreen(
             onCreate: (b, aktif) {
@@ -1553,7 +1554,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// Ubah nama/alamat/telepon cabang (v0.19.0): id tetap, jadi
   /// transaksi lama tidak berubah; nama baru ikut sinkron karena
   /// daftar cabang diunggah utuh pada setiap sinkron.
-  void _bukaUbahCabang(Branch b) => showUbahCabangSheet(
+  Future<void> _bukaUbahCabang(Branch b) => showUbahCabangSheet(
         context,
         awal: b,
         onSimpan: (hasil) {
@@ -1627,6 +1628,55 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _ingredientChanged();
     if (mounted) {
       tampilToast(context, 'Harga beli ${b.name} diisi ${rupiah(hargaBaru)} per ${b.unit}.', icon: Ikon.sell_outlined);
+    }
+  }
+
+  /// Buka halaman Cabang (v0.29.0, diminta Adnan): daftar
+  /// cabang + Tarik Semua Data. Sesudah halaman ditutup,
+  /// segarkan tampilan — cabang aktif bisa saja berpindah
+  /// atau daftarnya berubah selama halaman terbuka.
+  Future<void> _openCabang() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CabangScreen(
+          ambilBranches: () => _settings.branches,
+          ambilActiveBranchId: () => _settings.activeBranchId,
+          transactions: _transactions,
+          ambilCloudAktif: () => _cloudAktif,
+          ambilLabelSinkron: () => _settings.lastSyncLabel,
+          onSwitchBranch: _switchBranch,
+          onEditBranch: _bukaUbahCabang,
+          onDeleteBranch: _hapusCabang,
+          onOpenBranchWizard: _openBranchWizard,
+          onTarikSemuaData: () => _syncNow(perbaruiSemua: true),
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  /// Satuan resep sebuah bahan berubah (v0.29.0): takaran
+  /// resep semua menu yang memakai bahan ini dikonversi
+  /// supaya besarnya tetap sama — 0,1 kg menjadi 100 gram,
+  /// bukan 0,1 gram.
+  void _satuanResepBerubah(Ingredient bahan, String satuanLama) {
+    final fLama = faktorSatuanKeStok(satuanLama, bahan.unit);
+    final fBaru = faktorResepKeStok(bahan);
+    if (fLama == fBaru || fBaru == 0) return;
+    var diubah = 0;
+    for (final m in _menus) {
+      for (final r in m.recipe) {
+        if (r.ingredientId == bahan.id && r.qty > 0) {
+          r.qty = r.qty * fLama / fBaru;
+          diubah++;
+        }
+      }
+    }
+    if (diubah > 0) {
+      _menuChanged();
+      if (mounted) {
+        tampilToast(context, 'Satuan resep ${bahan.name} jadi ${bahan.satuanResep} — takaran di $diubah resep sudah disesuaikan.', icon: Ikon.swap_horiz_outlined);
+      }
     }
   }
 
@@ -2221,7 +2271,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       // pernah minus — berhenti di 0.
       final kebutuhan = <String, double>{};
       for (final c in _cart) {
-        kebutuhanBahan(c.menu, _menus).forEach((idBahan, qty) {
+        kebutuhanBahan(c.menu, _menus, ingredients: _ingredients).forEach((idBahan, qty) {
           kebutuhan[idBahan] = (kebutuhan[idBahan] ?? 0) + qty * c.qty;
         });
       }
@@ -2481,6 +2531,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         queryAwalKode: _stokFokusKode,
         onBarangMasuk: _barangMasuk,
         onOpname: _opname,
+        onSatuanResepBerubah: _satuanResepBerubah,
         onBukaRiwayat: () => Navigator.of(context).push(
           MaterialPageRoute(builder: (_) => RiwayatMutasiScreen(mutasi: _mutasi, ingredients: _ingredients)),
         ),
@@ -2523,6 +2574,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onOpenBranchWizard: _openBranchWizard,
         onEditBranch: _bukaUbahCabang,
         onDeleteBranch: _hapusCabang,
+        onOpenCabang: _openCabang,
         businessPhotoPath: _settings.businessPhotoPath,
         cloudSyncEnabled: _settings.cloudSyncEnabled,
         onCloudSyncChanged: (v) => _settingChanged(() => _settings.cloudSyncEnabled = v),

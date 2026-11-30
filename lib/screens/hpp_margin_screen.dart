@@ -656,7 +656,7 @@ void showDetailMarginSheet(
         // tanpa menutup lembar.
         final marginNow = hitungMarginMenu(menus: menus, ingredients: ingredients).firstWhere((m) => m.menu.id == menu.id, orElse: () => margin);
         final terhitungNow = marginNow.status == StatusMargin.terhitung;
-        final kebutuhanNow = kebutuhanBahan(menu, menus);
+        final kebutuhanNow = kebutuhanBahan(menu, menus, ingredients: ingredients);
         final bahanByIdNow = {for (final b in ingredients) b.id: b};
         final hargaBaru = int.tryParse(hargaCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? menu.price;
         final persenBaru = (terhitungNow && hargaBaru > 0) ? (hargaBaru - marginNow.hpp) / hargaBaru * 100 : null;

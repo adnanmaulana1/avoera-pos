@@ -121,11 +121,15 @@ void main() {
     await tester.tap(find.text('Pengaturan').last);
     await tester.pumpAndSettle();
     expect(find.byType(PengaturanScreen), findsOneWidget);
+    // Sejak v0.29.0 ubah cabang tinggal di halaman Cabang —
+    // masuk dari Pengaturan lewat baris Daftar Cabang.
     await tester.scrollUntilVisible(
-      find.byTooltip('Ubah cabang'),
+      find.text('Daftar Cabang'),
       120,
       scrollable: find.descendant(of: find.byType(PengaturanScreen), matching: find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down)),
     );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Daftar Cabang'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byTooltip('Ubah cabang').first);
     await tester.pumpAndSettle();

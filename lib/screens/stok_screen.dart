@@ -22,6 +22,7 @@ class StokScreen extends StatefulWidget {
     this.onBarangMasuk,
     this.onOpname,
     this.onBukaRiwayat,
+    this.onSatuanResepBerubah,
     this.queryAwal,
     this.queryAwalKode = 0,
   });
@@ -30,6 +31,10 @@ class StokScreen extends StatefulWidget {
   final ValueChanged<Ingredient> onAdd;
   final VoidCallback onChanged;
   final ValueChanged<Ingredient> onDelete;
+
+  /// Satuan resep bahan berubah — cangkang mengonversi
+  /// takaran resep semua menu (v0.29.0).
+  final void Function(Ingredient bahan, String satuanLama)? onSatuanResepBerubah;
 
   /// v0.10.8: kata cari yang dipasang dari luar (ketukan
   /// pemberitahuan stok) — diterapkan sekali tiap [queryAwalKode]
@@ -91,7 +96,7 @@ class _StokScreenState extends State<StokScreen> {
       }).toList();
 
   Future<void> _bukaEditor(Ingredient? ing) async {
-    await showIngredientEditor(context, initial: ing, onAdd: widget.onAdd, onChanged: widget.onChanged, onDelete: widget.onDelete);
+    await showIngredientEditor(context, initial: ing, onAdd: widget.onAdd, onChanged: widget.onChanged, onDelete: widget.onDelete, onSatuanResepBerubah: widget.onSatuanResepBerubah);
     if (mounted) setState(() {});
   }
 

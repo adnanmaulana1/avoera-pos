@@ -333,7 +333,7 @@ Future<void> showMenuEditor(
         }
 
         String namaBahan(String id) => ingredients.where((i) => i.id == id).map((i) => i.name).firstOrNull ?? '(bahan terhapus)';
-        String satuanBahan(String id) => ingredients.where((i) => i.id == id).map((i) => i.unit).firstOrNull ?? '';
+        String satuanBahan(String id) => ingredients.where((i) => i.id == id).map((i) => i.satuanResep).firstOrNull ?? '';
         String namaMenu(String id) => allMenus.where((m) => m.id == id).map((m) => m.name).firstOrNull ?? '(menu terhapus)';
 
         return GuardBack(

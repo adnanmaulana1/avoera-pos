@@ -97,12 +97,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Pengaturan').last);
     await tester.pumpAndSettle();
+    // Sejak v0.29.0 daftar cabang tinggal di halaman Cabang
+    // sendiri — dari Pengaturan masuk lewat baris Daftar Cabang.
     await tester.scrollUntilVisible(
-      find.text('Cabang Kedua'),
+      find.text('Daftar Cabang'),
       200,
       scrollable: find.descendant(of: find.byType(PengaturanScreen), matching: find.byType(Scrollable)).first,
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Daftar Cabang'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cabang Kedua'), findsOneWidget);
     // Hanya cabang tidak aktif yang punya tombol hapus.
     expect(find.byTooltip('Hapus cabang'), findsOneWidget);
     await tester.tap(find.byTooltip('Hapus cabang'));
