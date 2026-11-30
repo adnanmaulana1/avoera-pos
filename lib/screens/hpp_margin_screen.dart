@@ -42,9 +42,10 @@ class HppMarginScreen extends StatefulWidget {
 
   /// Buka editor menu (bagian resep) untuk satu menu —
   /// tombol 'Atur Resep' pada menu yang belum punya resep
-  /// (v0.26.1, diminta Adnan dari tangkapan layar: semua
-  /// menunya belum ada resep dan tidak ada jalan langsung
-  /// mengisinya dari sini). Null = tombol tidak tampil.
+  /// (v0.26.1) dan 'Ubah Resep' di lembar rincian menu yang
+  /// sudah punya resep (v0.27.1 — Adnan mengetuk rincian
+  /// Butterscotch Latte-nya dan tidak menemukan jalan
+  /// mengubah resepnya dari sini). Null = tombol tidak tampil.
   final void Function(MenuItem menu)? onAturResep;
 
   /// Buka halaman Resep Menu (daftar semua menu + status
@@ -695,6 +696,17 @@ void showDetailMarginSheet(
                 ),
               if (menu.bundle.isNotEmpty)
                 Text('Menu paket: HPP dihitung dari bahan komponen-komponennya.', style: AppText.caption.copyWith(color: AppColors.muted)),
+              if (onAturResep != null)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      onAturResep(menu);
+                    },
+                    child: const Text('Ubah Resep'),
+                  ),
+                ),
               const SizedBox(height: AppSpacing.lg),
               const FormLabel('Coba harga baru'),
               TextField(
