@@ -21,7 +21,13 @@
          Android lama memakai BLUETOOTH/ADMIN + lokasi untuk pindai. -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/>
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"/>
+    <!-- neverForLocation (v0.32.1): aplikasi menyatakan TIDAK
+         pernah menurunkan lokasi dari hasil pindai BLE (ini
+         printer, bukan pelacak) — dengan pernyataan ini Android
+         12+ tidak lagi mensyaratkan izin Lokasi untuk menerima
+         hasil pindai. Tanpa flag ini pindai selalu kosong di
+         Android 12+ bila lokasi tidak diberikan. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30"/>
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false"/>

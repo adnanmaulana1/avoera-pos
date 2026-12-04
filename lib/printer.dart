@@ -18,17 +18,41 @@ import 'package:universal_ble/universal_ble.dart';
 /// sebagai pesan teks yang bisa ditampilkan ke pengguna,
 /// bukan lemparan.
 class PrinterTermal {
-  /// Minta izin Bluetooth (dan lokasi untuk Android lama).
-  /// Mengembalikan pesan kesalahan, atau null bila siap.
+  /// Minta izin Bluetooth. Mengembalikan pesan kesalahan,
+  /// atau null bila siap.
+  ///
+  /// Izin Lokasi TIDAK diminta terpisah lagi (v0.32.1,
+  /// kejadian di HP Adnan 2026-12-04: semua izin yang tampil
+  /// sudah diberikan tapi pemeriksaan ini selalu gagal).
+  /// Sebabnya: di Android 12+ izin Lokasi tidak bisa diberikan
+  /// ke aplikasi ini (manifest membatasinya ≤ Android 11),
+  /// jadi menuntutnya membuat gerbang izin mustahil lolos.
+  /// Dua hal membuatnya aman ditinggalkan:
+  /// - Android 12+: manifest menyatakan neverForLocation
+  ///   untuk BLUETOOTH_SCAN — pindai printer sah tanpa lokasi.
+  /// - Android ≤11: permission_handler menerjemahkan
+  ///   permintaan bluetoothScan/bluetoothConnect menjadi izin
+  ///   Lokasi itu sendiri, jadi izin yang benar tetap diminta.
   static Future<String?> mintaIzin() async {
     final hasil = await [
       Permission.bluetoothScan,
       Permission.bluetoothConnect,
-      Permission.locationWhenInUse,
     ].request();
-    final ditolak = hasil.entries.where((e) => e.value.isDenied || e.value.isPermanentlyDenied).toList();
-    if (ditolak.isEmpty) return null;
-    return 'Izin Bluetooth belum diberikan. Aktifkan lewat Pengaturan aplikasi.';
+    return pesanIzinDari(hasil);
+  }
+
+  /// Keputusan murni dari hasil permintaan izin: null = siap,
+  /// selain itu pesan yang menyebut izin yang kurang dengan
+  /// kata biasa (bisa diuji tanpa kanal platform).
+  static String? pesanIzinDari(Map<Permission, PermissionStatus> hasil) {
+    final scanOk = hasil[Permission.bluetoothScan]?.isGranted ?? false;
+    final connectOk = hasil[Permission.bluetoothConnect]?.isGranted ?? false;
+    if (scanOk && connectOk) return null;
+    final kurang = [
+      if (!scanOk) 'memindai Bluetooth',
+      if (!connectOk) 'menyambung Bluetooth',
+    ].join(' & ');
+    return 'Izin $kurang belum diberikan. Aktifkan lewat Pengaturan aplikasi → Izin (cari "Perangkat di sekitar"; di Android lama namanya "Lokasi").';
   }
 
   /// Bluetooth menyala & didukung?

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:universal_ble/universal_ble.dart';
 
 import '../printer.dart';
@@ -25,6 +26,10 @@ class PrinterScreen extends StatefulWidget {
 class _PrinterScreenState extends State<PrinterScreen> {
   final _perangkat = <String, BleDevice>{};
   String? _pesan;
+
+  /// Pesan terakhir adalah soal izin → tampilkan tombol
+  /// langsung ke Pengaturan aplikasi (v0.32.1).
+  bool _pesanIzin = false;
   bool _memindai = false;
   Timer? _timerScan;
 
@@ -49,12 +54,16 @@ class _PrinterScreenState extends State<PrinterScreen> {
   Future<void> _mulai() async {
     setState(() {
       _pesan = null;
+      _pesanIzin = false;
       _perangkat.clear();
     });
     final izin = await PrinterTermal.mintaIzin();
     if (!mounted) return;
     if (izin != null) {
-      setState(() => _pesan = izin);
+      setState(() {
+        _pesan = izin;
+        _pesanIzin = true;
+      });
       return;
     }
     final bt = await PrinterTermal.periksaBluetooth();
@@ -98,7 +107,11 @@ class _PrinterScreenState extends State<PrinterScreen> {
                 if (_memindai) const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
-                    _memindai ? 'Memindai perangkat di sekitar…' : 'Pindai selesai. Nyalakan printer lalu pindai lagi bila belum muncul.',
+                    _memindai
+                        ? 'Memindai perangkat di sekitar…'
+                        : _pesanIzin
+                            ? 'Pindai belum jalan — izinnya belum lengkap.'
+                            : 'Pindai selesai. Nyalakan printer lalu pindai lagi bila belum muncul.',
                     style: AppText.body.copyWith(color: AppColors.muted),
                   ),
                 ),
@@ -113,7 +126,17 @@ class _PrinterScreenState extends State<PrinterScreen> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(AppSpacing.md),
                 decoration: BoxDecoration(color: AppColors.warningSoft, borderRadius: BorderRadius.circular(AppRadius.md), border: Border.all(color: AppColors.warningBorder)),
-                child: Text(_pesan!, style: AppText.body.copyWith(color: AppColors.warning, fontWeight: FontWeight.w600)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(_pesan!, style: AppText.body.copyWith(color: AppColors.warning, fontWeight: FontWeight.w600)),
+                    if (_pesanIzin)
+                      TextButton(
+                        onPressed: () => openAppSettings(),
+                        child: const Text('Buka Pengaturan Aplikasi'),
+                      ),
+                  ],
+                ),
               ),
             ),
           Expanded(
@@ -122,7 +145,11 @@ class _PrinterScreenState extends State<PrinterScreen> {
                     child: Padding(
                       padding: const EdgeInsets.all(AppSpacing.xl),
                       child: Text(
-                        _memindai ? 'Belum ada perangkat ditemukan…' : 'Tidak ada perangkat. Pastikan printer menyala & dekat.',
+                        _memindai
+                            ? 'Belum ada perangkat ditemukan…'
+                            : _pesanIzin
+                                ? 'Berikan izinnya dulu, lalu ketuk Pindai Lagi.'
+                                : 'Tidak ada perangkat. Pastikan printer menyala & dekat.',
                         textAlign: TextAlign.center,
                         style: AppText.body.copyWith(color: AppColors.muted),
                       ),
