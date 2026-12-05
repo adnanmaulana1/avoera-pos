@@ -32,6 +32,7 @@ class KasirScreen extends StatefulWidget {
     this.onJenisBerubah,
     this.onPromoBerubah,
     this.kategoriList,
+    this.onCetakStrukTerakhir,
   });
 
   final List<CartItem> cart;
@@ -60,7 +61,14 @@ class KasirScreen extends StatefulWidget {
   final ValueChanged<CartItem> onInc;
   final ValueChanged<CartItem> onDec;
   final ValueChanged<CartItem> onRemove;
-  final void Function(String paymentMethod, String tableLabel, String orderType, Promo? promo, {int tamu}) onCheckout;
+  final void Function(String paymentMethod, String tableLabel, String orderType, Promo? promo, {int tamu, String namaPelanggan}) onCheckout;
+
+  /// Cetak struk transaksi yang BARU saja dibayar (v0.33.0,
+  /// keluhan klien: di kasir tidak ada fitur cetak struk —
+  /// dulu cetak hanya ada jauh di Riwayat → Detail).
+  /// Mengembalikan pesan kesalahan, atau null bila terkirim.
+  /// Null (callback tidak diberikan) = tombol tidak tampil.
+  final Future<String?> Function()? onCetakStrukTerakhir;
 
   /// Promo yang bisa dipilih kasir (v0.11.0). Pilihan kasir
   /// hidup di state layar ini dan diteruskan ke onCheckout;
@@ -603,7 +611,7 @@ class _KasirScreenState extends State<KasirScreen> {
     final orderTypeLabel = widget.selectedTable != null
         ? 'Dine-in'
         : (jenisFinal == 'Bungkus' ? 'Takeaway' : 'Dine-in');
-    widget.onCheckout(hasilBayar.metode, tableLabel, orderTypeLabel, _promoBerlaku, tamu: hasilBayar.tamu);
+    widget.onCheckout(hasilBayar.metode, tableLabel, orderTypeLabel, _promoBerlaku, tamu: hasilBayar.tamu, namaPelanggan: hasilBayar.nama);
     // Promo sekali pakai per pesanan: kosongkan pilihan supaya
     // pelanggan berikutnya mulai dari harga normal.
     if (mounted) {
@@ -631,6 +639,18 @@ class _KasirScreenState extends State<KasirScreen> {
           ],
         ),
         actions: [
+          if (widget.onCetakStrukTerakhir != null)
+            OutlinedButton.icon(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                final pesan = await widget.onCetakStrukTerakhir!();
+                if (!context.mounted) return;
+                tampilToast(context, pesan ?? 'Struk terkirim ke printer.', icon: pesan == null ? Ikon.check_circle_outline : Ikon.error_outline);
+              },
+              icon: const Icon(Ikon.print_outlined, size: 19),
+              label: const Text('Cetak Struk'),
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+            ),
           PrimaryButton(
             label: 'Selesai',
             onPressed: () => Navigator.pop(ctx),

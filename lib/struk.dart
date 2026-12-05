@@ -138,6 +138,7 @@ List<BarisStruk> susunStruk({
   b.add(BarisStruk.pasangan(tx.id, '${_dua(tx.at.day)}/${_dua(tx.at.month)}/${tx.at.year} ${_dua(tx.at.hour)}:${_dua(tx.at.minute)}'));
   if (branchName.isNotEmpty) b.add(BarisStruk.pasangan('Cabang', branchName));
   b.add(BarisStruk.pasangan('Metode', tx.method));
+  if (tx.namaPelanggan.isNotEmpty) b.add(BarisStruk.pasangan('Atas nama', tx.namaPelanggan));
   if (desain.tampilTamu && tx.tamu > 0) b.add(BarisStruk.pasangan('Jumlah tamu', '${tx.tamu} orang'));
   b.add(const BarisStruk.pemisah());
   if (tx.lines.isNotEmpty) {
@@ -193,22 +194,37 @@ String _pasanganKeTeks(String kiri, String kanan, int lebar) {
   return '$kiri\n$kananBaris';
 }
 
-/// Render struk sebagai teks polos (untuk dibagikan).
-String strukKeTeks(List<BarisStruk> baris, int lebar) {
-  final out = <String>[];
+/// Satu baris teks hasil susunan struk + penanda gaya
+/// asalnya (untuk pratinjau yang setia).
+typedef BarisTeksStruk = ({String teks, bool besar, bool tebal});
+
+/// Susun struk menjadi baris-baris teks dengan tata letak
+/// yang SAMA PERSIS dengan yang dikirim ke printer
+/// (v0.33.0, keluhan klien: pratinjau beda dari hasil
+/// cetak). Baris "besar" di printer memakai huruf dobel
+/// lebar, jadi lebar efektifnya separuh — bungkus &
+/// pasangan dihitung pada lebar itu, bukan lebar penuh.
+List<BarisTeksStruk> strukKeBarisTeks(List<BarisStruk> baris, int lebar) {
+  final out = <BarisTeksStruk>[];
   for (final b in baris) {
+    final lebarEfektif = b.besar ? lebar ~/ 2 : lebar;
     if (b.isPemisah) {
-      out.add('-' * lebar);
+      out.add((teks: '-' * lebar, besar: false, tebal: false));
     } else if (b.isPasangan) {
-      out.add(_pasanganKeTeks(b.kiri!, b.kanan!, lebar));
+      for (final potong in _pasanganKeTeks(b.kiri!, b.kanan!, lebarEfektif).split('\n')) {
+        out.add((teks: potong, besar: b.besar, tebal: b.tebal));
+      }
     } else {
-      for (final potong in bungkusTeks(b.teks!, lebar)) {
-        out.add(b.rata == RataStruk.tengah ? _rataTengah(potong, lebar) : potong);
+      for (final potong in bungkusTeks(b.teks!, lebarEfektif)) {
+        out.add((teks: b.rata == RataStruk.tengah ? _rataTengah(potong, lebarEfektif) : potong, besar: b.besar, tebal: b.tebal));
       }
     }
   }
-  return out.join('\n');
+  return out;
 }
+
+/// Render struk sebagai teks polos (untuk dibagikan).
+String strukKeTeks(List<BarisStruk> baris, int lebar) => strukKeBarisTeks(baris, lebar).map((b) => b.teks).join('\n');
 
 /// Bersihkan teks untuk printer thermal: printer hanya paham
 /// ASCII dasar — aksen & tanda baca khusus diganti padanan
@@ -236,6 +252,7 @@ List<int> strukKeEscPos(List<BarisStruk> baris, int lebar) {
   void tulis(String s) => out.addAll(teksAmanPrinter(s).codeUnits);
 
   perintah([0x1B, 0x40]); // ESC @ — inisialisasi
+  perintah([0x1B, 0x32]); // ESC 2 — jarak baris bawaan (jaga-jaga: sebagian printer murah menyimpan jarak baris rapat dari aplikasi lain)
   perintah([0x1B, 0x74, 0x00]); // code page PC437 (ASCII aman)
   for (final b in baris) {
     if (b.isPemisah) {

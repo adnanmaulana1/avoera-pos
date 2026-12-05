@@ -4,13 +4,13 @@ import 'package:avoera_pos/ikon.dart';
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.32.1';
+const appVersion = '0.33.0';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 78;
+const appBuild = 79;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -895,6 +895,7 @@ class TxRecord {
     this.diskon = 0,
     this.promoNama = '',
     this.tamu = 0,
+    this.namaPelanggan = '',
   });
   final String id;
 
@@ -944,6 +945,7 @@ class TxRecord {
         diskon: diskon,
         promoNama: promoNama,
         tamu: tamu,
+        namaPelanggan: namaPelanggan,
       );
 
   /// Diskon promo yang dipakai pada transaksi ini (Rp, 0 =
@@ -958,6 +960,13 @@ class TxRecord {
   /// dicatat — semua transaksi sebelum fitur ini bernilai 0 dan
   /// TIDAK dihitung sebagai kunjungan tanpa tamu.
   final int tamu;
+
+  /// Nama pelanggan "atas nama" (v0.33.0, permintaan klien:
+  /// ganti pemilih meja dengan input nama) — diisi kasir di
+  /// halaman Pembayaran, tercetak di struk, tampil di Detail
+  /// Transaksi, dan jadi label tiket dapur bila tanpa meja.
+  /// '' = tidak diisi; transaksi lama tidak punya kolomnya.
+  final String namaPelanggan;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -975,6 +984,7 @@ class TxRecord {
         'diskon': diskon,
         'promoNama': promoNama,
         'tamu': tamu,
+        'namaPelanggan': namaPelanggan,
       };
 
   factory TxRecord.fromJson(Map<String, dynamic> j) => TxRecord(
@@ -995,6 +1005,7 @@ class TxRecord {
         diskon: (j['diskon'] as num?)?.toInt() ?? 0,
         promoNama: j['promoNama'] as String? ?? '',
         tamu: (j['tamu'] as num?)?.toInt() ?? 0,
+        namaPelanggan: j['namaPelanggan'] as String? ?? '',
       );
 }
 

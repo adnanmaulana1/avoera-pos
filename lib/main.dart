@@ -1091,6 +1091,19 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     }
   }
 
+  /// Transaksi terakhir yang dibuat _checkout — target
+  /// tombol Cetak Struk di dialog sesudah bayar (v0.33.0).
+  /// Referensi objek disimpan (bukan indeks daftar) supaya
+  /// tetap benar walau daftar transaksi diganti sinkron.
+  TxRecord? _txTerakhirCheckout;
+
+  /// Cetak struk untuk transaksi yang baru saja dibayar.
+  Future<String?> _cetakStrukTerakhir() {
+    final tx = _txTerakhirCheckout;
+    if (tx == null) return Future.value('Belum ada transaksi yang bisa dicetak.');
+    return _cetakStruk(tx);
+  }
+
   // ---------- Struk & printer (v0.15.0) ----------
 
   void _simpanDesainStruk(DesainStruk d) {
@@ -2253,7 +2266,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _simpanDraft();
   }
 
-  void _checkout(String paymentMethod, String tableLabel, String orderType, Promo? promo, {int tamu = 0}) {
+  void _checkout(String paymentMethod, String tableLabel, String orderType, Promo? promo, {int tamu = 0, String namaPelanggan = ''}) {
     // Total dihitung SEBELUM keranjang dikosongkan, untuk catatan
     // tagihan berjalan di kartu meja.
     final subtotal = _cart.fold(0, (a, c) => a + c.total);
@@ -2276,7 +2289,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           0,
           KitchenOrder(
             id: orderId,
-            tableLabel: tableLabel,
+            // Tanpa meja + ada nama pelanggan → tiket dapur
+            // memakai nama itu (v0.33.0) supaya dapur bisa
+            // memanggil nama saat pesanan siap.
+            tableLabel: _selectedTable == null && namaPelanggan.isNotEmpty ? namaPelanggan : tableLabel,
             orderType: orderType,
             lines: lines,
             status: KitchenStatus.baru,
@@ -2289,6 +2305,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           _selectedTable!.status = TableStatus.terisi;
           _selectedTable!.guestName = 'Pelanggan';
         }
+        // Nama "atas nama" dari Pembayaran jadi nama tamu
+        // meja (v0.33.0) — lebih berguna daripada 'Pelanggan'.
+        if (namaPelanggan.isNotEmpty) _selectedTable!.guestName = namaPelanggan;
         // Kartu meja wajib mencerminkan pesanan yang masuk — dulu
         // jumlahnya diam di Rp0 walau sudah pesan & bayar.
         _selectedTable!.openAmount += grandTotal;
@@ -2308,6 +2327,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         diskon: diskonAmt,
         promoNama: diskonAmt > 0 ? (promo?.nama ?? '') : '',
         tamu: tamu,
+        namaPelanggan: namaPelanggan,
         branchId: _settings.activeBranchId,
         uuid: 'u${DateTime.now().millisecondsSinceEpoch}-$_orderCounter',
         // Rincian item disimpan sejak v0.10.6 supaya halaman
@@ -2350,6 +2370,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       }
       _cart.clear();
     });
+    // Transaksi yang baru ditambahkan _checkout selalu yang
+    // terakhir di daftar pada titik ini (sinkron belum
+    // berjalan di sela ini) — simpan untuk tombol Cetak
+    // Struk di dialog sesudah bayar.
+    if (_transactions.isNotEmpty) _txTerakhirCheckout = _transactions.last;
     _simpanDraft();
     LocalStore.saveTables(_tables);
     _extraBerubah();
@@ -2384,6 +2409,20 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void _selectTable(CafeTable t) {
     setState(() => _selectedTable = t);
     _simpanDraft();
+  }
+
+  /// Bebaskan meja (v0.33.0): tamu sudah pulang — status
+  /// kembali Kosong, nama tamu, total belanja berjalan, dan
+  /// jam mulai dibersihkan. Transaksi tercatat tidak disentuh.
+  void _bebaskanMeja(CafeTable t) {
+    setState(() {
+      t.status = TableStatus.kosong;
+      t.guestName = null;
+      t.openAmount = 0;
+      t.since = null;
+    });
+    LocalStore.saveTables(_tables);
+    _extraBerubah();
   }
 
   /// Tumpukan layar utama dengan pudar singkat saat pindah tab
@@ -2529,6 +2568,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onDec: _dec,
         onRemove: _remove,
         onCheckout: _checkout,
+        onCetakStrukTerakhir: _cetakStrukTerakhir,
         sesiTerbuka: _sesiTerbuka != null,
         onBukaKasir: _openSesiKasir,
         promos: _promos,
@@ -2562,6 +2602,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onSelect: _selectTable,
         // Kasir sekarang indeks 1 (indeks 0 = Beranda).
         onGoKasir: () => setState(() => _index = 1),
+        onBebaskan: _bebaskanMeja,
       ),
       DapurScreen(orders: _kitchen, onAdvance: _advanceKitchen),
       LaporanScreen(

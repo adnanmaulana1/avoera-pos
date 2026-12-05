@@ -130,7 +130,7 @@ class SesiKasirScreen extends StatelessWidget {
             ),
           const SizedBox(height: AppSpacing.lg),
           Text(
-            'Catatan: sesi kasir tersimpan di perangkat ini (belum ikut sinkron). Uang yang seharusnya di laci = modal awal + penjualan tunai − pengeluaran dari laci.',
+            'Catatan: sesi kasir tersimpan di perangkat ini (belum ikut sinkron). Uang yang seharusnya di laci = modal awal + penjualan tunai − pengeluaran dari laci. Angka sesi dihitung sejak kasir dibuka; angka Beranda dihitung per hari (pukul 00.00–24.00) — keduanya bisa berbeda bila ada penjualan sebelum kasir dibuka atau sesi melewati tengah malam.',
             style: AppText.caption.copyWith(color: AppColors.muted),
           ),
         ],
@@ -340,6 +340,7 @@ Future<void> showTutupKasirSheet(
             Navigator.of(ctx).pop();
           },
           children: [
+            _barisRingkasan('Modal awal', rupiah(sesi.modalAwal)),
             _barisRingkasan('Penjualan tunai', rupiah(ringkasan.totalTunai)),
             _barisRingkasan('Penjualan QRIS', rupiah(ringkasan.totalQris)),
             _barisRingkasan('Transaksi lunas', '${ringkasan.jumlahTransaksi} transaksi'),
@@ -369,6 +370,22 @@ Future<void> showTutupKasirSheet(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text('Seharusnya di laci: ${rupiah(seharusnya)}', style: AppText.body.copyWith(fontWeight: FontWeight.w600, color: AppColors.ink)),
+                  const SizedBox(height: AppSpacing.xs),
+                  // Rumus lengkapnya ditampilkan (v0.33.0,
+                  // keluhan klien: hasil akhir terasa janggal
+                  // karena angka modal & pengeluaran tidak
+                  // kelihatan asalnya).
+                  Text(
+                    'Modal ${rupiah(sesi.modalAwal)} + tunai ${rupiah(ringkasan.totalTunai)} − pengeluaran ${rupiah(keluar)}',
+                    style: AppText.caption.copyWith(color: AppColors.muted),
+                  ),
+                  if (ringkasan.totalPengeluaran > 0 && keluar == 0) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      'Catatan pengeluaran sesi ini ${rupiah(ringkasan.totalPengeluaran)}, tapi kolom pengeluaran dikosongkan — uang itu dianggap tidak keluar dari laci.',
+                      style: AppText.caption.copyWith(color: AppColors.warning, fontWeight: FontWeight.w600),
+                    ),
+                  ],
                   const SizedBox(height: AppSpacing.xs),
                   Text(
                     sel == null

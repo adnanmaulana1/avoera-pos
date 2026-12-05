@@ -5,12 +5,18 @@ import '../widgets.dart';
 import '../ikon.dart';
 
 class MejaScreen extends StatefulWidget {
-  const MejaScreen({super.key, required this.tables, required this.selectedTable, required this.onSelect, required this.onGoKasir});
+  const MejaScreen({super.key, required this.tables, required this.selectedTable, required this.onSelect, required this.onGoKasir, this.onBebaskan});
 
   final List<CafeTable> tables;
   final CafeTable? selectedTable;
   final ValueChanged<CafeTable> onSelect;
   final VoidCallback onGoKasir;
+
+  /// Bebaskan meja (v0.33.0, keluhan klien: status meja
+  /// tidak pernah berubah sesudah tamu pulang — dulu memang
+  /// tidak ada jalan mengembalikan meja ke Kosong). Null =
+  /// tombol tidak tampil.
+  final ValueChanged<CafeTable>? onBebaskan;
 
   @override
   State<MejaScreen> createState() => _MejaScreenState();
@@ -18,6 +24,23 @@ class MejaScreen extends StatefulWidget {
 
 class _MejaScreenState extends State<MejaScreen> {
   String _filter = 'Semua';
+
+  Future<void> _konfirmasiBebaskan(BuildContext context, CafeTable t) async {
+    final yakin = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Bebaskan Meja ${t.number}?'),
+        content: const Text('Status kembali Kosong. Nama tamu & total belanja meja ini dibersihkan — transaksi yang sudah tercatat tidak berubah.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Bebaskan')),
+        ],
+      ),
+    );
+    if (yakin != true || !context.mounted) return;
+    widget.onBebaskan!(t);
+    tampilToast(context, 'Meja ${t.number} sudah kosong.', icon: Ikon.check_circle_outline);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,6 +66,11 @@ class _MejaScreenState extends State<MejaScreen> {
         const PageHeader(
           title: 'Meja',
           subtitle: 'Ketuk meja untuk menjadikannya meja aktif di kasir.',
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'Meja jadi Terisi saat ada pesanan yang dibayar untuk meja itu. Sesudah tamu pulang, pilih mejanya lalu ketuk Bebaskan Meja supaya Kosong lagi.',
+          style: AppText.caption.copyWith(color: AppColors.muted),
         ),
         const SizedBox(height: AppSpacing.md),
         FilterChipRow(
@@ -136,6 +164,18 @@ class _MejaScreenState extends State<MejaScreen> {
               onPressed: onGoKasir,
             ),
           ),
+        if (selectedTable != null && selectedTable.status != TableStatus.kosong && widget.onBebaskan != null) ...[
+          const SizedBox(height: AppSpacing.sm),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => _konfirmasiBebaskan(context, selectedTable),
+              icon: const Icon(Ikon.undo, size: 19),
+              label: Text('Bebaskan Meja ${selectedTable.number}'),
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+            ),
+          ),
+        ],
       ],
     );
   }

@@ -95,7 +95,9 @@ class PrinterTermal {
         for (final s in layanan) {
           for (final c in s.characteristics) {
             if (c.uuid.toLowerCase() == uuid && bisaTulis(c)) {
-              target = (layanan: s.uuid, karakter: c.uuid, tanpaBalasan: c.properties.contains(CharacteristicProperty.writeWithoutResponse));
+              // Utamakan tulis DENGAN balasan (lebih andal);
+              // tanpa balasan hanya bila itu satu-satunya cara.
+              target = (layanan: s.uuid, karakter: c.uuid, tanpaBalasan: !c.properties.contains(CharacteristicProperty.write) && c.properties.contains(CharacteristicProperty.writeWithoutResponse));
               break;
             }
           }
@@ -107,7 +109,9 @@ class PrinterTermal {
         for (final s in layanan) {
           for (final c in s.characteristics) {
             if (bisaTulis(c)) {
-              target = (layanan: s.uuid, karakter: c.uuid, tanpaBalasan: c.properties.contains(CharacteristicProperty.writeWithoutResponse));
+              // Saluran cadangan pun sama: utamakan tulis
+              // DENGAN balasan bila saluran mendukungnya.
+              target = (layanan: s.uuid, karakter: c.uuid, tanpaBalasan: !c.properties.contains(CharacteristicProperty.write) && c.properties.contains(CharacteristicProperty.writeWithoutResponse));
               break;
             }
           }
@@ -119,11 +123,19 @@ class PrinterTermal {
 
       // Kirim berpotong kecil — buffer printer thermal kecil;
       // potongan besar sekaligus sering hilang di tengah.
-      const potong = 100;
+      // (v0.33.0, keluhan klien: hasil cetak tumpang tindih
+      // di printer iWare — baris-baris menumpuk karena
+      // sebagian byte, termasuk perintah ganti baris, hilang
+      // saat buffer printer kepenuhan. Obatnya: tulis DENGAN
+      // balasan bila bisa (setiap kiriman menunggu tanda
+      // terima printer, jadi laju kirim mengikuti printer),
+      // dan untuk saluran tanpa balasan potongannya lebih
+      // kecil dengan jeda lebih lama.)
+      final potong = t.tanpaBalasan ? 64 : 100;
       for (var i = 0; i < bytes.length; i += potong) {
         final bagian = Uint8List.fromList(bytes.sublist(i, i + potong > bytes.length ? bytes.length : i + potong));
         await UniversalBle.write(deviceId, t.layanan, t.karakter, bagian, withoutResponse: t.tanpaBalasan);
-        if (t.tanpaBalasan) await Future<void>.delayed(const Duration(milliseconds: 30));
+        if (t.tanpaBalasan) await Future<void>.delayed(const Duration(milliseconds: 50));
       }
       // Beri waktu printer menyelesaikan cetakan sebelum putus.
       await Future<void>.delayed(const Duration(milliseconds: 600));

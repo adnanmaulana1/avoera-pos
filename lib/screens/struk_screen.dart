@@ -91,7 +91,12 @@ class _StrukScreenState extends State<StrukScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final b in _baris) _gambarBaris(b),
+                  // Pratinjau digambar dari baris teks yang
+                  // SAMA PERSIS dengan susunan yang dikirim
+                  // ke printer (v0.33.0) — dulu digambar
+                  // longgar per widget, jadi tidak pernah
+                  // sama dengan hasil cetak.
+                  for (final b in strukKeBarisTeks(_baris, widget.desain.lebarKarakter)) _gambarBarisTeks(b),
                 ],
               ),
             ),
@@ -134,32 +139,18 @@ class _StrukScreenState extends State<StrukScreen> {
     );
   }
 
-  Widget _gambarBaris(BarisStruk b) {
-    const dasar = TextStyle(fontFamily: 'monospace', fontSize: 13, height: 1.5, color: Color(0xFF111827));
-    if (b.isPemisah) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Text('-' * widget.desain.lebarKarakter, style: dasar.copyWith(color: const Color(0xFF6B7280)), maxLines: 1, overflow: TextOverflow.clip),
-      );
-    }
-    final gaya = dasar.copyWith(
-      fontWeight: b.tebal ? FontWeight.w700 : FontWeight.w400,
-      fontSize: b.besar ? 17 : 13,
-    );
-    if (b.isPasangan) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(child: Text(b.kiri!, style: gaya)),
-          const SizedBox(width: 8),
-          Text(b.kanan!, style: gaya, textAlign: TextAlign.right),
-        ],
-      );
-    }
+  Widget _gambarBarisTeks(BarisTeksStruk b) {
+    const dasar = TextStyle(fontFamily: 'monospace', fontSize: 12.5, height: 1.45, color: Color(0xFF111827));
+    final isPemisah = b.teks.isNotEmpty && b.teks.split('').every((c) => c == '-');
     return Text(
-      b.teks!,
-      style: gaya,
-      textAlign: b.rata == RataStruk.tengah ? TextAlign.center : TextAlign.left,
+      b.teks,
+      maxLines: 1,
+      overflow: TextOverflow.clip,
+      style: dasar.copyWith(
+        color: isPemisah ? const Color(0xFF6B7280) : null,
+        fontWeight: b.besar || b.tebal ? FontWeight.w800 : FontWeight.w400,
+        fontSize: b.besar ? 15 : 12.5,
+      ),
     );
   }
 }

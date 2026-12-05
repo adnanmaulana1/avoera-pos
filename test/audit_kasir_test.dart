@@ -264,7 +264,12 @@ void main() {
     final proses = find.widgetWithText(PrimaryButton, 'Proses Bayar');
     expect(tester.widget<PrimaryButton>(proses).onPressed, isNull, reason: 'Belum pilih uang → Proses Bayar harus terkunci');
 
-    final kolom = find.descendant(of: find.byType(PembayaranScreen), matching: find.byType(TextField));
+    // Kolom nominal = TextField ber-prefix 'Rp ' (sejak
+    // v0.33.0 halaman Pembayaran juga punya kolom Atas nama).
+    final kolom = find.descendant(
+      of: find.byType(PembayaranScreen),
+      matching: find.byWidgetPredicate((w) => w is TextField && w.decoration?.prefixText == 'Rp '),
+    );
     await tester.scrollUntilVisible(kolom, 150, scrollable: find.descendant(of: find.byType(PembayaranScreen), matching: find.byType(Scrollable)).first);
     await tester.pumpAndSettle();
     await tester.enterText(kolom, '50000');

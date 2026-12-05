@@ -23,7 +23,7 @@ class BarisBayar {
 /// dan WAJIB sinkron kembali ke tombol Dine-in/Bungkus di
 /// Kasir (permintaan Adnan 2026-11-17). Batal (tombol kembali)
 /// mengembalikan null seperti sebelumnya.
-typedef HasilBayar = ({String metode, int tamu, String jenis});
+typedef HasilBayar = ({String metode, int tamu, String jenis, String nama});
 
 /// Halaman Pembayaran PENUH (v0.10.1, permintaan Adnan
 /// 2026-11-15): dulu dialog melayang — sempit, tombol Proses
@@ -89,6 +89,10 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
 
   /// Jumlah tamu yang dicatat kasir (0 = tidak dicatat).
   int _tamu = 0;
+
+  /// Nama pelanggan "atas nama" (v0.33.0, permintaan klien
+  /// pengganti pemilih meja) — boleh kosong.
+  final _namaCtrl = TextEditingController();
   // Kolom nominal & ubin berbagi satu nilai: memilih ubin
   // mengisi kolom (berformat titik), mengetik memperbarui ubin.
   final _amountCtrl = TextEditingController();
@@ -96,6 +100,7 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
   @override
   void dispose() {
     _amountCtrl.dispose();
+    _namaCtrl.dispose();
     super.dispose();
   }
 
@@ -170,6 +175,18 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
                 Expanded(child: _kartuJenis('Bungkus', Ikon.shopping_bag_outlined)),
               ],
             ),
+          // ===== Atas nama pelanggan (v0.33.0) =====
+          const SizedBox(height: AppSpacing.xl),
+          Text('Atas nama', style: AppText.subtitle),
+          const SizedBox(height: AppSpacing.sm),
+          TextField(
+            controller: _namaCtrl,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              hintText: 'Nama pelanggan — boleh kosong',
+              prefixIcon: Icon(Ikon.person_outline, size: 20),
+            ),
+          ),
           // ===== Rincian pesanan dari keranjang =====
           if (widget.items.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.xl),
@@ -346,7 +363,7 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
               ],
               PrimaryButton(
                 label: 'Proses Bayar',
-                onPressed: _bisaProses ? () => Navigator.of(context).pop((metode: _method, tamu: _tamu, jenis: _jenis)) : null,
+                onPressed: _bisaProses ? () => Navigator.of(context).pop((metode: _method, tamu: _tamu, jenis: _jenis, nama: _namaCtrl.text.trim())) : null,
               ),
             ],
           ),
