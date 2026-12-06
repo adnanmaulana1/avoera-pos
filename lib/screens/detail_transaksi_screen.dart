@@ -183,6 +183,28 @@ class DetailTransaksiScreen extends StatelessWidget {
                 _barisUang('Subtotal', tx.subtotal),
                 _barisUang('Biaya layanan', tx.service),
                 _barisUang('Pajak', tx.tax),
+                if (tx.bagianBayar.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      children: [
+                        const Expanded(child: Text('Metode', style: AppText.body)),
+                        Text('Multi (campuran)', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                  ),
+                  for (final bagian in tx.bagianBayar)
+                    if (bagian.jumlah > 0)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        child: Row(
+                          children: [
+                            Expanded(child: Text('· ${bagian.metode}', style: AppText.body)),
+                            Text(rupiah(bagian.jumlah), style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                      ),
+                ],
                 if (tx.diskon > 0) _barisUang('Diskon${tx.promoNama.isNotEmpty ? ' · ${tx.promoNama}' : ' promo'}', -tx.diskon),
                 if (tx.namaPelanggan.isNotEmpty)
                   Padding(

@@ -2266,7 +2266,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _simpanDraft();
   }
 
-  void _checkout(String paymentMethod, String tableLabel, String orderType, Promo? promo, {int tamu = 0, String namaPelanggan = ''}) {
+  void _checkout(String paymentMethod, String tableLabel, String orderType, Promo? promo, {int tamu = 0, String namaPelanggan = '', List<BagianBayar> bagian = const []}) {
     // Total dihitung SEBELUM keranjang dikosongkan, untuk catatan
     // tagihan berjalan di kartu meja.
     final subtotal = _cart.fold(0, (a, c) => a + c.total);
@@ -2328,6 +2328,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         promoNama: diskonAmt > 0 ? (promo?.nama ?? '') : '',
         tamu: tamu,
         namaPelanggan: namaPelanggan,
+        bagianBayar: bagian,
         branchId: _settings.activeBranchId,
         uuid: 'u${DateTime.now().millisecondsSinceEpoch}-$_orderCounter',
         // Rincian item disimpan sejak v0.10.6 supaya halaman

@@ -23,7 +23,7 @@ class BarisBayar {
 /// dan WAJIB sinkron kembali ke tombol Dine-in/Bungkus di
 /// Kasir (permintaan Adnan 2026-11-17). Batal (tombol kembali)
 /// mengembalikan null seperti sebelumnya.
-typedef HasilBayar = ({String metode, int tamu, String jenis, String nama});
+typedef HasilBayar = ({String metode, int tamu, String jenis, String nama, List<BagianBayar> bagian});
 
 /// Halaman Pembayaran PENUH (v0.10.1, permintaan Adnan
 /// 2026-11-15): dulu dialog melayang — sempit, tombol Proses
@@ -97,14 +97,46 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
   // mengisi kolom (berformat titik), mengetik memperbarui ubin.
   final _amountCtrl = TextEditingController();
 
+  /// Metode yang boleh jadi bagian pembayaran campuran
+  /// (Multi, v0.35.0) + kolom & nilai isian per metode.
+  static const _metodeBagian = ['Tunai', 'QRIS', 'Transfer Bank', 'E-Wallet'];
+  final _bagianCtrl = <String, TextEditingController>{};
+  final _bagianNilai = <String, int>{};
+
+  @override
+  void initState() {
+    super.initState();
+    for (final m in _metodeBagian) {
+      _bagianCtrl[m] = TextEditingController();
+      _bagianNilai[m] = 0;
+    }
+  }
+
   @override
   void dispose() {
     _amountCtrl.dispose();
     _namaCtrl.dispose();
+    for (final c in _bagianCtrl.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
-  bool get _bisaProses => _method != 'Tunai' || (_paid != null && _paid! >= widget.grandTotal);
+  int get _totalBagian => _bagianNilai.values.fold(0, (a, b) => a + b);
+
+  bool get _bisaProses {
+    if (_method == 'Tunai') return _paid != null && _paid! >= widget.grandTotal;
+    // Campuran hanya boleh diproses bila jumlah bagiannya
+    // PAS sama dengan tagihan (tidak kurang, tidak lebih).
+    if (_method == 'Multi') return _totalBagian == widget.grandTotal;
+    return true;
+  }
+
+  /// Daftar bagian campuran yang terisi (> 0) untuk hasil.
+  List<BagianBayar> get _bagianTerisi => [
+        for (final m in _metodeBagian)
+          if ((_bagianNilai[m] ?? 0) > 0) BagianBayar(metode: m, jumlah: _bagianNilai[m]!),
+      ];
 
   void _pilihNominal(int amt) => setState(() {
         _paid = amt;
@@ -259,10 +291,11 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
           const SizedBox(height: AppSpacing.xl),
           Text('Metode pembayaran', style: AppText.subtitle),
           const SizedBox(height: AppSpacing.sm),
-          // Enam metode, semua diperlakukan sama: cukup
-          // dipilih, tanpa panel tambahan (v0.34.0 — QRIS pun
-          // tanpa gambar QR contoh; QR asli menyusul saat
-          // SoraPay aktif, kata Adnan opsi tetap ditampilkan).
+          // Lima metode (v0.34.0 + v0.35.0): Tunai, QRIS,
+          // Transfer Bank, E-Wallet diperlakukan sama — cukup
+          // dipilih, tanpa panel tambahan (QRIS pun tanpa
+          // gambar QR contoh). Multi membuka rincian campuran
+          // di bawah. Hutang dihapus atas kata Adnan.
           Row(
             children: [
               Expanded(child: _kartuMetode('Tunai', Ikon.payments_outlined)),
@@ -282,8 +315,6 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
           Row(
             children: [
               Expanded(child: _kartuMetode('Multi', Ikon.layers_outlined)),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(child: _kartuMetode('Hutang', Ikon.receipt_long_outlined)),
             ],
           ),
           if (_method == 'Tunai') ...[
@@ -345,10 +376,57 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
                 ),
             ],
           ],
-          // Metode selain Tunai tidak menampilkan panel apa
-          // pun (v0.34.0): gambar QR contoh dihapus atas kata
-          // Adnan — semua metode cukup dipilih lalu Proses
-          // Bayar.
+          // ===== Rincian campuran (Multi, v0.35.0) =====
+          if (_method == 'Multi') ...[
+            const SizedBox(height: AppSpacing.xl),
+            Text('Rincian campuran', style: AppText.subtitle),
+            const SizedBox(height: AppSpacing.xs),
+            Text('Isi berapa dibayar lewat tiap cara. Jumlahnya harus pas sama dengan total tagihan.', style: AppText.small.copyWith(color: AppColors.muted)),
+            const SizedBox(height: AppSpacing.sm),
+            AppCard(
+              child: Column(
+                children: [
+                  for (var i = 0; i < _metodeBagian.length; i++) ...[
+                    if (i > 0) const Divider(height: AppSpacing.lg),
+                    Row(
+                      children: [
+                        Expanded(child: Text(_metodeBagian[i], style: AppText.body.copyWith(fontWeight: FontWeight.w600))),
+                        SizedBox(
+                          width: 150,
+                          child: TextField(
+                            key: ValueKey('bagian-${_metodeBagian[i]}'),
+                            controller: _bagianCtrl[_metodeBagian[i]],
+                            keyboardType: TextInputType.number,
+                            inputFormatters: const [ThousandsFormatter()],
+                            textAlign: TextAlign.right,
+                            decoration: const InputDecoration(prefixText: 'Rp ', hintText: '0'),
+                            onChanged: (v) => setState(() => _bagianNilai[_metodeBagian[i]] = int.tryParse(v.replaceAll('.', '')) ?? 0),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const Divider(height: AppSpacing.lg),
+                  Row(
+                    children: [
+                      const Expanded(child: Text('Jumlah bagian', style: AppText.body)),
+                      Text('${rupiah(_totalBagian)} dari ${rupiah(widget.grandTotal)}', style: AppText.body.copyWith(fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  if (_totalBagian < widget.grandTotal)
+                    Text('Masih kurang ${rupiah(widget.grandTotal - _totalBagian)}.', style: AppText.small.copyWith(color: AppColors.warning, fontWeight: FontWeight.w700))
+                  else if (_totalBagian > widget.grandTotal)
+                    Text('Kelebihan ${rupiah(_totalBagian - widget.grandTotal)} — kurangi salah satu isian.', style: AppText.small.copyWith(color: AppColors.warning, fontWeight: FontWeight.w700))
+                  else
+                    Text('Pas. Sudah bisa diproses.', style: AppText.small.copyWith(color: AppColors.accentDark, fontWeight: FontWeight.w700)),
+                ],
+              ),
+            ),
+          ],
+          // Metode selain Tunai & Multi tidak menampilkan
+          // panel apa pun (v0.34.0): gambar QR contoh dihapus
+          // atas kata Adnan — cukup dipilih lalu Proses Bayar.
           const SizedBox(height: AppSpacing.lg),
         ],
       ),
@@ -365,7 +443,7 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
               ],
               PrimaryButton(
                 label: 'Proses Bayar',
-                onPressed: _bisaProses ? () => Navigator.of(context).pop((metode: _method, tamu: _tamu, jenis: _jenis, nama: _namaCtrl.text.trim())) : null,
+                onPressed: _bisaProses ? () => Navigator.of(context).pop((metode: _method, tamu: _tamu, jenis: _jenis, nama: _namaCtrl.text.trim(), bagian: _method == 'Multi' ? _bagianTerisi : const <BagianBayar>[])) : null,
               ),
             ],
           ),

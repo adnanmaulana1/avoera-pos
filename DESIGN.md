@@ -546,6 +546,11 @@ untuk hasil akhir.
 - **Pengaman anti-timpa di `_finish`**: keputusan diambil dari daftar TERKINI saat tombol ditekan — bila isinya > 1, daftar tidak pernah diganti; sinkron yang mendarat di tengah wizard (didUpdateWidget membuang pilihan yang sudah tidak sah) ikut aman.
 - Nama usaha tetap terisi dari awan dan boleh diubah; PIN tetap dibuat baru per perangkat (PIN tidak pernah sinkron). Tes baru patch_0210 (4): mode pilih tampil, mode pilih selesai (cabang utuh, aktif berpindah), sinkron mendarat di tengah wizard, mode buat tidak berubah.
 
+## v0.35.0 (2026-12-06) — Multi jadi bayar campuran beneran; Hutang dihapus
+- **Pilihan Adnan:** Multi = campuran beneran; Hutang dihapus dari metode. Metode kini lima: Tunai, QRIS, Transfer Bank, E-Wallet, Multi.
+- **Rincian campuran:** memilih Multi membuka kartu isian per metode (Tunai/QRIS/Transfer Bank/E-Wallet); Proses Bayar hanya terbuka bila jumlah bagian PAS = total tagihan (kurang/lebih ditolak, ada catatan sisa). Tersimpan sebagai `TxRecord.bagianBayar` (JSON + sinkron ikut), tercetak di struk di bawah baris Metode, tampil di Detail Transaksi.
+- **Hitung per metode dipersatukan** di `totalPerMetode` (data.dart): Multi dipecah ke metode asalnya di Sesi/Tutup Kasir, Riwayat, Laporan Pajak, Neraca, Arus Kas. **Perbaikan rumus lama:** sebelumnya semua non-QRIS dianggap tunai — sejak v0.34.0 itu membuat Transfer Bank/E-Wallet ikut menggelembungkan uang laci yang diharapkan; kini hanya bagian Tunai yang kas.
+
 ## v0.34.0 (2026-12-06) — Metode bayar ditambah, gambar QR contoh dihapus
 - **Kata Adnan (tangkapan layar HP-nya):** QRIS belum ada (SoraPay belum aktif) tapi opsinya tetap ditampilkan; gambar barcode contohnya tidak usah ada; metode lain diperlakukan sama. **Metode kini enam:** Tunai, QRIS, Transfer Bank, E-Wallet, Multi, Hutang — semua cukup dipilih lalu Proses Bayar (khusus Tunai tetap pakai kolom uang diterima + kembalian). Panel QR contoh ("Tampilkan QR ini ke pelanggan…") DIHAPUS total. Metode tercatat apa adanya di transaksi & struk; filter Riwayat ikut memuat keenamnya; Laporan Pajak menambah baris "Lainnya" (selain Tunai/QRIS) bila ada supaya rincian tetap menjumlah ke total. "Hutang" di sini label cara bayar saja — belum menyambung ke fitur Hutang/piutang.
 

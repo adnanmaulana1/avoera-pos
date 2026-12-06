@@ -138,6 +138,11 @@ List<BarisStruk> susunStruk({
   b.add(BarisStruk.pasangan(tx.id, '${_dua(tx.at.day)}/${_dua(tx.at.month)}/${tx.at.year} ${_dua(tx.at.hour)}:${_dua(tx.at.minute)}'));
   if (branchName.isNotEmpty) b.add(BarisStruk.pasangan('Cabang', branchName));
   b.add(BarisStruk.pasangan('Metode', tx.method));
+  // Rincian campuran (Multi, v0.35.0): tiap bagian tercetak
+  // di bawah baris Metode.
+  for (final bagian in tx.bagianBayar) {
+    if (bagian.jumlah > 0) b.add(BarisStruk.pasangan('  ${bagian.metode}', rupiah(bagian.jumlah)));
+  }
   if (tx.namaPelanggan.isNotEmpty) b.add(BarisStruk.pasangan('Atas nama', tx.namaPelanggan));
   if (desain.tampilTamu && tx.tamu > 0) b.add(BarisStruk.pasangan('Jumlah tamu', '${tx.tamu} orang'));
   b.add(const BarisStruk.pemisah());

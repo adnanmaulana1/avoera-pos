@@ -202,8 +202,11 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
     // uangnya tidak ikut total — sama seperti laporan lain.
     final lunas = list.where((t) => t.status == 'Lunas').toList();
     final total = lunas.fold(0, (a, t) => a + t.total);
-    final totalTunai = lunas.where((t) => t.method == 'Tunai').fold(0, (a, t) => a + t.total);
-    final totalQris = lunas.where((t) => t.method == 'QRIS').fold(0, (a, t) => a + t.total);
+    // Per metode persis (v0.35.0): bagian Multi terpecah ke
+    // metode asalnya, bukan menumpuk di satu metode.
+    final perMetode = totalPerMetode(lunas);
+    final totalTunai = perMetode['Tunai'] ?? 0;
+    final totalQris = perMetode['QRIS'] ?? 0;
     final grup = kelompokTxPerHari(list);
     // Bayangan lebih lembut khusus layar ini (poin 7 Adnan).
     final bayanganLembut = AppColors.gelap ? 0.18 : 0.03;
@@ -288,7 +291,7 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
                 // Baris METODE — terpisah dari periode.
                 FilterChipRow(
                   children: [
-                    for (final m in ['Semua', 'Tunai', 'QRIS', 'Transfer Bank', 'E-Wallet', 'Multi', 'Hutang'])
+                    for (final m in ['Semua', 'Tunai', 'QRIS', 'Transfer Bank', 'E-Wallet', 'Multi'])
                       AppChip(label: m == 'Semua' ? 'Semua Metode' : m, selected: _metode == m, onSelected: (_) => setState(() => _metode = m)),
                   ],
                 ),

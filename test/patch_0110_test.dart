@@ -481,7 +481,7 @@ void main() {
         onInc: (_) {},
         onDec: (_) {},
         onRemove: (_) {},
-        onCheckout: (m, t, o, p, {int? tamu, String? namaPelanggan}) {
+        onCheckout: (m, t, o, p, {int? tamu, String? namaPelanggan, List<BagianBayar>? bagian}) {
           metodeCheckout = m;
           promoCheckout = p;
         },

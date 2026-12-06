@@ -4,13 +4,13 @@ import 'package:avoera_pos/ikon.dart';
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.34.0';
+const appVersion = '0.35.0';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 80;
+const appBuild = 81;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -878,6 +878,41 @@ class TxLine {
       );
 }
 
+/// Satu bagian pembayaran campuran (metode Multi, v0.35.0):
+/// nama metode + jumlah yang dibayar lewat metode itu.
+/// Jumlah semua bagian = total transaksi.
+class BagianBayar {
+  const BagianBayar({required this.metode, required this.jumlah});
+  final String metode;
+  final int jumlah;
+
+  Map<String, dynamic> toJson() => {'metode': metode, 'jumlah': jumlah};
+
+  factory BagianBayar.fromJson(Map<String, dynamic> j) => BagianBayar(
+        metode: j['metode'] as String? ?? 'Tunai',
+        jumlah: (j['jumlah'] as num?)?.toInt() ?? 0,
+      );
+}
+
+/// Total per metode dari transaksi [txs] (pemanggil yang
+/// menyaring status/cabang/periode). Transaksi Multi dipecah
+/// menurut [TxRecord.bagianBayar]; transaksi biasa dihitung
+/// penuh di metodenya. Dipakai laporan & sesi supaya angka
+/// per cara bayar selalu cocok antarmuka.
+Map<String, int> totalPerMetode(Iterable<TxRecord> txs) {
+  final hasil = <String, int>{};
+  for (final t in txs) {
+    if (t.bagianBayar.isNotEmpty) {
+      for (final b in t.bagianBayar) {
+        if (b.jumlah > 0) hasil[b.metode] = (hasil[b.metode] ?? 0) + b.jumlah;
+      }
+    } else {
+      hasil[t.method] = (hasil[t.method] ?? 0) + t.total;
+    }
+  }
+  return hasil;
+}
+
 class TxRecord {
   TxRecord({
     required this.id,
@@ -896,6 +931,7 @@ class TxRecord {
     this.promoNama = '',
     this.tamu = 0,
     this.namaPelanggan = '',
+    this.bagianBayar = const [],
   });
   final String id;
 
@@ -903,7 +939,7 @@ class TxRecord {
   /// 'A-1043' bisa sama di dua HP berbeda). Data lama memakai id.
   final String uuid;
   final int total;
-  final String method; // 'Tunai' | 'QRIS'
+  final String method; // 'Tunai' | 'QRIS' | 'Transfer Bank' | 'E-Wallet' | 'Multi'
   final DateTime at;
   final int items; // jumlah barang pada transaksi ini
 
@@ -946,6 +982,7 @@ class TxRecord {
         promoNama: promoNama,
         tamu: tamu,
         namaPelanggan: namaPelanggan,
+        bagianBayar: bagianBayar,
       );
 
   /// Diskon promo yang dipakai pada transaksi ini (Rp, 0 =
@@ -968,6 +1005,12 @@ class TxRecord {
   /// '' = tidak diisi; transaksi lama tidak punya kolomnya.
   final String namaPelanggan;
 
+  /// Rincian pembayaran campuran (v0.35.0) — hanya terisi
+  /// bila [method] == 'Multi': daftar (metode, jumlah) yang
+  /// jumlahnya = [total]. Kosong untuk transaksi biasa dan
+  /// semua transaksi sebelum fitur ini.
+  final List<BagianBayar> bagianBayar;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'total': total,
@@ -985,6 +1028,7 @@ class TxRecord {
         'promoNama': promoNama,
         'tamu': tamu,
         'namaPelanggan': namaPelanggan,
+        'bagianBayar': bagianBayar.map((b) => b.toJson()).toList(),
       };
 
   factory TxRecord.fromJson(Map<String, dynamic> j) => TxRecord(
@@ -1006,6 +1050,9 @@ class TxRecord {
         promoNama: j['promoNama'] as String? ?? '',
         tamu: (j['tamu'] as num?)?.toInt() ?? 0,
         namaPelanggan: j['namaPelanggan'] as String? ?? '',
+        bagianBayar: (j['bagianBayar'] as List<dynamic>? ?? const [])
+            .map((e) => BagianBayar.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(),
       );
 }
 
@@ -1325,21 +1372,21 @@ RingkasanSesi ringkasSesi({
   bool diCabang(String b) => b.isEmpty || b == sesi.branchId;
   var n = 0;
   var jual = 0;
-  var tunai = 0;
-  var qris = 0;
   var diskon = 0;
   var keluar = 0;
+  final terpilih = <TxRecord>[];
   for (final t in transactions) {
     if (t.status != 'Lunas' || !diCabang(t.branchId) || !diJendela(t.at)) continue;
     n++;
     jual += t.total;
     diskon += t.diskon;
-    if (t.method == 'QRIS') {
-      qris += t.total;
-    } else {
-      tunai += t.total;
-    }
+    terpilih.add(t);
   }
+  // Per metode dihitung persis (v0.35.0): Multi dipecah,
+  // Transfer Bank/E-Wallet TIDAK lagi kehitung tunai.
+  final perMetode = totalPerMetode(terpilih);
+  final tunai = perMetode['Tunai'] ?? 0;
+  final qris = perMetode['QRIS'] ?? 0;
   for (final e in expenses) {
     if (!diCabang(e.branchId) || !diJendela(e.tanggal)) continue;
     keluar += e.jumlah;
@@ -1865,11 +1912,12 @@ HasilNeraca hitungNeraca({
   for (final t in transactions) {
     if (!diCabang(t.branchId) || !sampaikah(t.at)) continue;
     if (t.status == 'Lunas') {
-      if (t.method == 'QRIS') {
-        qris += t.total;
-      } else {
-        kasMasuk += t.total;
-      }
+      // Persis per metode (v0.35.0): hanya Tunai yang kas,
+      // hanya QRIS yang saldo QRIS; metode lain (transfer,
+      // e-wallet, bagian Multi non-tunai/qris) bukan keduanya.
+      final pm = totalPerMetode([t]);
+      kasMasuk += pm['Tunai'] ?? 0;
+      qris += pm['QRIS'] ?? 0;
     } else if (t.status == 'Belum bayar') {
       piutang += t.total;
       jumlahPiutang++;
@@ -1981,11 +2029,9 @@ HasilArusKas hitungArusKas({
     var tunai = 0, qris = 0, hBaru = 0, beli = 0, biaya = 0, bayar = 0, lain = 0;
     for (final t in transactions) {
       if (t.status != 'Lunas' || !diCabang(t.branchId) || !uji(t.at)) continue;
-      if (t.method == 'QRIS') {
-        qris += t.total;
-      } else {
-        tunai += t.total;
-      }
+      final pm = totalPerMetode([t]);
+      tunai += pm['Tunai'] ?? 0;
+      qris += pm['QRIS'] ?? 0;
     }
     for (final m in mutasi) {
       if (m.jenis == 'masuk' && uji(m.waktu)) beli += nilaiMasuk(m);

@@ -92,11 +92,12 @@ void main() {
     return pegang;
   }
 
-  testWidgets('enam metode tampil; QRIS tanpa gambar QR contoh', (tester) async {
+  testWidgets('lima metode tampil (Hutang dihapus v0.35.0); QRIS tanpa gambar QR contoh', (tester) async {
     await bukaBayar(tester);
-    for (final m in ['Tunai', 'QRIS', 'Transfer Bank', 'E-Wallet', 'Multi', 'Hutang']) {
+    for (final m in ['Tunai', 'QRIS', 'Transfer Bank', 'E-Wallet', 'Multi']) {
       expect(find.text(m), findsOneWidget, reason: 'metode $m harus tampil');
     }
+    expect(find.text('Hutang'), findsNothing);
     await tester.tap(find.text('QRIS'));
     await tester.pumpAndSettle();
     expect(find.text('Tampilkan QR ini ke pelanggan'), findsNothing);

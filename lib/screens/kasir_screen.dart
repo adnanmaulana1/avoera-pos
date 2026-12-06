@@ -61,7 +61,7 @@ class KasirScreen extends StatefulWidget {
   final ValueChanged<CartItem> onInc;
   final ValueChanged<CartItem> onDec;
   final ValueChanged<CartItem> onRemove;
-  final void Function(String paymentMethod, String tableLabel, String orderType, Promo? promo, {int tamu, String namaPelanggan}) onCheckout;
+  final void Function(String paymentMethod, String tableLabel, String orderType, Promo? promo, {int tamu, String namaPelanggan, List<BagianBayar> bagian}) onCheckout;
 
   /// Cetak struk transaksi yang BARU saja dibayar (v0.33.0,
   /// keluhan klien: di kasir tidak ada fitur cetak struk —
@@ -611,7 +611,7 @@ class _KasirScreenState extends State<KasirScreen> {
     final orderTypeLabel = widget.selectedTable != null
         ? 'Dine-in'
         : (jenisFinal == 'Bungkus' ? 'Takeaway' : 'Dine-in');
-    widget.onCheckout(hasilBayar.metode, tableLabel, orderTypeLabel, _promoBerlaku, tamu: hasilBayar.tamu, namaPelanggan: hasilBayar.nama);
+    widget.onCheckout(hasilBayar.metode, tableLabel, orderTypeLabel, _promoBerlaku, tamu: hasilBayar.tamu, namaPelanggan: hasilBayar.nama, bagian: hasilBayar.bagian);
     // Promo sekali pakai per pesanan: kosongkan pilihan supaya
     // pelanggan berikutnya mulai dari harga normal.
     if (mounted) {

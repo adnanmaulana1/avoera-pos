@@ -133,11 +133,13 @@ class _LaporanPajakScreenState extends State<LaporanPajakScreen> {
     final service = tx.fold(0, (a, t) => a + t.service);
     final tax = tx.fold(0, (a, t) => a + t.tax);
     final total = tx.fold(0, (a, t) => a + t.total);
-    final tunai = tx.where((t) => t.method == 'Tunai').fold(0, (a, t) => a + t.total);
-    final qris = tx.where((t) => t.method == 'QRIS').fold(0, (a, t) => a + t.total);
-    // Metode lain (Transfer Bank/E-Wallet/Multi/Hutang,
-    // sejak v0.34.0) digabung "Lainnya" supaya rincian per
-    // cara bayar tetap menjumlah ke total.
+    // Per metode persis (v0.35.0): bagian Multi terpecah ke
+    // metode asalnya; sisa metode (Transfer Bank/E-Wallet)
+    // digabung "Lainnya" supaya rincian tetap menjumlah ke
+    // total.
+    final perMetode = totalPerMetode(tx);
+    final tunai = perMetode['Tunai'] ?? 0;
+    final qris = perMetode['QRIS'] ?? 0;
     final lainnya = total - tunai - qris;
 
     Widget row(String label, int value, {bool bold = false}) => Padding(
