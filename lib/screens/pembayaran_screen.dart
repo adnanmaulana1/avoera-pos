@@ -259,11 +259,31 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
           const SizedBox(height: AppSpacing.xl),
           Text('Metode pembayaran', style: AppText.subtitle),
           const SizedBox(height: AppSpacing.sm),
+          // Enam metode, semua diperlakukan sama: cukup
+          // dipilih, tanpa panel tambahan (v0.34.0 — QRIS pun
+          // tanpa gambar QR contoh; QR asli menyusul saat
+          // SoraPay aktif, kata Adnan opsi tetap ditampilkan).
           Row(
             children: [
               Expanded(child: _kartuMetode('Tunai', Ikon.payments_outlined)),
               const SizedBox(width: AppSpacing.md),
               Expanded(child: _kartuMetode('QRIS', Ikon.qr_code_2)),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              Expanded(child: _kartuMetode('Transfer Bank', Ikon.account_balance_outlined)),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(child: _kartuMetode('E-Wallet', Ikon.account_balance_wallet_outlined)),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              Expanded(child: _kartuMetode('Multi', Ikon.layers_outlined)),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(child: _kartuMetode('Hutang', Ikon.receipt_long_outlined)),
             ],
           ),
           if (_method == 'Tunai') ...[
@@ -324,29 +344,11 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
                   ),
                 ),
             ],
-          ] else ...[
-            const SizedBox(height: AppSpacing.xl),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(AppSpacing.xl),
-              decoration: cardDecoration(),
-              child: Column(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(AppSpacing.lg),
-                    decoration: BoxDecoration(color: AppColors.track, borderRadius: BorderRadius.circular(AppRadius.md)),
-                    child: Icon(Ikon.qr_code_2, size: 120, color: AppColors.ink),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  Text('Tampilkan QR ini ke pelanggan', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text('Pelanggan memindai kode untuk membayar ${rupiah(widget.grandTotal)}.', style: AppText.small.copyWith(color: AppColors.muted), textAlign: TextAlign.center),
-                  const SizedBox(height: AppSpacing.sm),
-                  Text('Kode QR asli muncul saat QRIS SoraPay aktif.', style: AppText.caption.copyWith(color: AppColors.muted)),
-                ],
-              ),
-            ),
           ],
+          // Metode selain Tunai tidak menampilkan panel apa
+          // pun (v0.34.0): gambar QR contoh dihapus atas kata
+          // Adnan — semua metode cukup dipilih lalu Proses
+          // Bayar.
           const SizedBox(height: AppSpacing.lg),
         ],
       ),
@@ -439,7 +441,7 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
         children: [
           Icon(icon, size: 26, color: aktif ? AppColors.accentDark : AppColors.muted),
           const SizedBox(height: 6),
-          Text(method, style: AppText.subtitle.copyWith(fontSize: 14, color: aktif ? AppColors.accentDark : AppColors.ink)),
+          Text(method, style: AppText.subtitle.copyWith(fontSize: 13, color: aktif ? AppColors.accentDark : AppColors.ink)),
         ],
       ),
     );

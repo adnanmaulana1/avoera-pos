@@ -295,9 +295,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('QRIS'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Tampilkan QR ini ke pelanggan'), 150, scrollable: find.descendant(of: find.byType(PembayaranScreen), matching: find.byType(Scrollable)).first);
-    await tester.pumpAndSettle();
-    expect(find.text('Tampilkan QR ini ke pelanggan'), findsOneWidget);
+    // Sejak v0.34.0 gambar QR contoh dihapus: memilih QRIS
+    // tidak menampilkan panel apa pun, langsung bisa proses.
+    expect(find.text('Tampilkan QR ini ke pelanggan'), findsNothing);
     await tester.tap(find.text('Proses Bayar'));
     await tester.pumpAndSettle();
     expect(find.text('Pembayaran Berhasil'), findsOneWidget);

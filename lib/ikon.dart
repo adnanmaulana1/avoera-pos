@@ -68,6 +68,7 @@ class Ikon {
   static const IconData groups_outlined = IconData(0xf575, fontFamily: 'Lucide'); // users2
   static const IconData history = IconData(0xf35d, fontFamily: 'Lucide'); // history
   static const IconData home = IconData(0xf35e, fontFamily: 'Lucide'); // home
+  static const IconData layers_outlined = IconData(0xf387, fontFamily: 'Lucide'); // layers
   static const IconData home_outlined = IconData(0xf35e, fontFamily: 'Lucide'); // home
   static const IconData home_rounded = IconData(0xf35e, fontFamily: 'Lucide'); // home
   static const IconData info_outline = IconData(0xf36e, fontFamily: 'Lucide'); // info

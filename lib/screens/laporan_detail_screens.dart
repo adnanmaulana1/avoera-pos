@@ -135,6 +135,10 @@ class _LaporanPajakScreenState extends State<LaporanPajakScreen> {
     final total = tx.fold(0, (a, t) => a + t.total);
     final tunai = tx.where((t) => t.method == 'Tunai').fold(0, (a, t) => a + t.total);
     final qris = tx.where((t) => t.method == 'QRIS').fold(0, (a, t) => a + t.total);
+    // Metode lain (Transfer Bank/E-Wallet/Multi/Hutang,
+    // sejak v0.34.0) digabung "Lainnya" supaya rincian per
+    // cara bayar tetap menjumlah ke total.
+    final lainnya = total - tunai - qris;
 
     Widget row(String label, int value, {bool bold = false}) => Padding(
           padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
@@ -165,6 +169,7 @@ class _LaporanPajakScreenState extends State<LaporanPajakScreen> {
           [judulPeriode, 'Total diterima', '$total'],
           [judulPeriode, 'Tunai', '$tunai'],
           [judulPeriode, 'QRIS', '$qris'],
+          if (lainnya > 0) [judulPeriode, 'Lainnya', '$lainnya'],
         ],
       );
     }
@@ -208,6 +213,10 @@ class _LaporanPajakScreenState extends State<LaporanPajakScreen> {
                 row('Tunai', tunai),
                 const Divider(height: 1),
                 row('QRIS', qris),
+                if (lainnya > 0) ...[
+                  const Divider(height: 1),
+                  row('Lainnya', lainnya),
+                ],
               ],
             ),
           ),

@@ -288,7 +288,7 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
                 // Baris METODE — terpisah dari periode.
                 FilterChipRow(
                   children: [
-                    for (final m in ['Semua', 'Tunai', 'QRIS'])
+                    for (final m in ['Semua', 'Tunai', 'QRIS', 'Transfer Bank', 'E-Wallet', 'Multi', 'Hutang'])
                       AppChip(label: m == 'Semua' ? 'Semua Metode' : m, selected: _metode == m, onSelected: (_) => setState(() => _metode = m)),
                   ],
                 ),
