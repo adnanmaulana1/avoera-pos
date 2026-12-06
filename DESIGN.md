@@ -546,6 +546,9 @@ untuk hasil akhir.
 - **Pengaman anti-timpa di `_finish`**: keputusan diambil dari daftar TERKINI saat tombol ditekan — bila isinya > 1, daftar tidak pernah diganti; sinkron yang mendarat di tengah wizard (didUpdateWidget membuang pilihan yang sudah tidak sah) ikut aman.
 - Nama usaha tetap terisi dari awan dan boleh diubah; PIN tetap dibuat baru per perangkat (PIN tidak pernah sinkron). Tes baru patch_0210 (4): mode pilih tampil, mode pilih selesai (cabang utuh, aktif berpindah), sinkron mendarat di tengah wizard, mode buat tidak berubah.
 
+## v0.36.0 (2026-12-06) — Kembalian dibuat sangat kelihatan
+- **Kata Adnan:** tampilan kembalian di-improve supaya lebih kelihatan. Di Pembayaran, kotak kembalian lama (teks kecil di latar emerald muda) jadi **pita emerald penuh**: label "Kembalian" + angka 26px putih tebal, kanan "Diterima" + nominalnya. Di **dialog Pembayaran Berhasil** ada pita yang sama (28px) bila kembalian > 0 — momen kasir menyerahkan uang kembali. `HasilBayar` kini membawa `kembalian` dari Pembayaran ke dialog.
+
 ## v0.35.0 (2026-12-06) — Multi jadi bayar campuran beneran; Hutang dihapus
 - **Pilihan Adnan:** Multi = campuran beneran; Hutang dihapus dari metode. Metode kini lima: Tunai, QRIS, Transfer Bank, E-Wallet, Multi.
 - **Rincian campuran:** memilih Multi membuka kartu isian per metode (Tunai/QRIS/Transfer Bank/E-Wallet); Proses Bayar hanya terbuka bila jumlah bagian PAS = total tagihan (kurang/lebih ditolak, ada catatan sisa). Tersimpan sebagai `TxRecord.bagianBayar` (JSON + sinkron ikut), tercetak di struk di bawah baris Metode, tampil di Detail Transaksi.

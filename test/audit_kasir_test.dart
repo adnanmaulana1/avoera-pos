@@ -274,7 +274,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(kolom, '50000');
     await tester.pumpAndSettle();
-    expect(find.text('Kembalian: Rp13.200'), findsOneWidget, reason: '50.000 − 36.800 = 13.200');
+    // Sejak v0.36.0 kembalian tampil sebagai pita besar:
+    // label dan angka terpisah. 50.000 − 36.800 = 13.200.
+    expect(find.text('Kembalian'), findsOneWidget);
+    expect(find.text('Rp13.200'), findsOneWidget);
     expect(tester.widget<PrimaryButton>(proses).onPressed, isNotNull, reason: 'Nominal cukup → tombol terbuka');
 
     await tester.tap(proses);

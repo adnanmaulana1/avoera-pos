@@ -23,7 +23,7 @@ class BarisBayar {
 /// dan WAJIB sinkron kembali ke tombol Dine-in/Bungkus di
 /// Kasir (permintaan Adnan 2026-11-17). Batal (tombol kembali)
 /// mengembalikan null seperti sebelumnya.
-typedef HasilBayar = ({String metode, int tamu, String jenis, String nama, List<BagianBayar> bagian});
+typedef HasilBayar = ({String metode, int tamu, String jenis, String nama, List<BagianBayar> bagian, int kembalian});
 
 /// Halaman Pembayaran PENUH (v0.10.1, permintaan Adnan
 /// 2026-11-15): dulu dialog melayang — sempit, tombol Proses
@@ -363,14 +363,33 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
                   ),
                 )
               else
+                // Kembalian dibuat SANGAT kelihatan (v0.36.0,
+                // kata Adnan): pita emerald penuh, angka besar
+                // putih — angka terpenting sesudah pelanggan
+                // menyerahkan uang, jangan sampai kasir salah
+                // baca. Kanan: uang yang diterima.
                 Container(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  decoration: BoxDecoration(color: AppColors.accentSoft, borderRadius: BorderRadius.circular(AppRadius.md)),
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.md),
+                  decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(AppRadius.md)),
                   child: Row(
                     children: [
-                      Icon(Ikon.savings_outlined, color: AppColors.accentDark, size: 20),
-                      const SizedBox(width: AppSpacing.sm),
-                      Text('Kembalian: ${rupiah(change)}', style: AppText.body.copyWith(color: AppColors.accentDark, fontWeight: FontWeight.w800)),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Kembalian', style: AppText.small.copyWith(color: Colors.white70, fontWeight: FontWeight.w700)),
+                            Text(rupiah(change), style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800)),
+                          ],
+                        ),
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text('Diterima', style: AppText.small.copyWith(color: Colors.white70, fontWeight: FontWeight.w700)),
+                          Text(rupiah(_paid!), style: AppText.body.copyWith(color: Colors.white, fontWeight: FontWeight.w700)),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -443,7 +462,7 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
               ],
               PrimaryButton(
                 label: 'Proses Bayar',
-                onPressed: _bisaProses ? () => Navigator.of(context).pop((metode: _method, tamu: _tamu, jenis: _jenis, nama: _namaCtrl.text.trim(), bagian: _method == 'Multi' ? _bagianTerisi : const <BagianBayar>[])) : null,
+                onPressed: _bisaProses ? () => Navigator.of(context).pop((metode: _method, tamu: _tamu, jenis: _jenis, nama: _namaCtrl.text.trim(), bagian: _method == 'Multi' ? _bagianTerisi : const <BagianBayar>[], kembalian: _method == 'Tunai' && _paid != null && _paid! > widget.grandTotal ? _paid! - widget.grandTotal : 0)) : null,
               ),
             ],
           ),

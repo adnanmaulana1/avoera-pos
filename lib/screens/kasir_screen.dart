@@ -634,6 +634,23 @@ class _KasirScreenState extends State<KasirScreen> {
             const SizedBox(height: AppSpacing.sm),
             Text('Metode: ${hasilBayar.metode} · ${rupiah(paidTotal)}',
                 style: TextStyle(color: AppColors.muted)),
+            // Kembalian besar di dialog berhasil (v0.36.0):
+            // momen kasir menyerahkan uang kembali — angka
+            // ini yang dibaca terakhir sebelum dialog ditutup.
+            if (hasilBayar.kembalian > 0) ...[
+              const SizedBox(height: AppSpacing.md),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.md),
+                decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(AppRadius.md)),
+                child: Column(
+                  children: [
+                    Text('Kembalian', style: AppText.small.copyWith(color: Colors.white70, fontWeight: FontWeight.w700)),
+                    Text(rupiah(hasilBayar.kembalian), style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800)),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: AppSpacing.xs),
             Text(widget.kitchenEnabled ? 'Pesanan diteruskan ke dapur.' : 'Transaksi tercatat di laporan.', style: TextStyle(color: AppColors.muted)),
           ],
