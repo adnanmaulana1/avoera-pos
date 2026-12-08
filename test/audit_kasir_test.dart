@@ -155,7 +155,11 @@ void main() {
     expect(find.text('Americano'), findsNothing, reason: 'Filter Makanan harus menyembunyikan minuman');
   });
 
-  testWidgets('Audit: sheet varian — ukuran Besar, Less sugar, jumlah 2', (tester) async {
+  testWidgets('Audit: sheet varian — tanpa ukuran hardcoded, Less sugar, jumlah 2', (tester) async {
+    // v0.40.0: baris ukuran hardcoded 'Besar (+Rp4.000)' sudah
+    // DIHAPUS — ukuran sekarang varian beneran per menu.
+    // Matcha Latte tidak punya varian: sheet tinggal jumlah,
+    // catatan & level gula; nilai varian keranjang 'Reguler'.
     await pumpPhone(tester);
     await tester.scrollUntilVisible(
       find.text('Matcha Latte'),
@@ -166,13 +170,12 @@ void main() {
     await tester.tap(find.text('Matcha Latte'));
     await tester.pumpAndSettle();
 
-    await tester.tap(inSheet(find.text('Besar (+Rp4.000)')));
-    await tester.pumpAndSettle();
-    expect(find.text('Tambah · Rp26.000'), findsOneWidget, reason: 'Harga Besar = 22.000 + 4.000');
+    expect(inSheet(find.text('Besar (+Rp4.000)')), findsNothing, reason: 'Ukuran hardcoded tidak boleh ada lagi');
+    expect(find.text('Tambah · Rp22.000'), findsOneWidget, reason: 'Harga dasar Matcha Latte 22.000');
 
     await tester.tap(inSheet(find.widgetWithIcon(IconButton, Ikon.add)));
     await tester.pumpAndSettle();
-    expect(find.text('Tambah · Rp52.000'), findsOneWidget, reason: 'Jumlah 2 harus melipatgandakan harga tombol');
+    expect(find.text('Tambah · Rp44.000'), findsOneWidget, reason: 'Jumlah 2 harus melipatgandakan harga tombol');
 
     await tester.tap(inSheet(find.text('Less sugar')));
     await tester.pumpAndSettle();
@@ -181,7 +184,7 @@ void main() {
 
     await tester.tap(find.text('Lihat Keranjang'));
     await tester.pumpAndSettle();
-    expect(inSheet(find.text('Besar · Less sugar')), findsOneWidget, reason: 'Varian pilihan harus tertulis di keranjang');
+    expect(inSheet(find.text('Reguler · Less sugar')), findsOneWidget, reason: 'Varian keranjang harus Reguler + level gula');
     expect(inSheet(find.text('2')), findsOneWidget);
   });
 

@@ -83,7 +83,10 @@ class _KelolaMenuScreenState extends State<KelolaMenuScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(m.name, style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
-                                Text('${m.category} · ${rupiah(m.price)}', style: AppText.small.copyWith(color: AppColors.muted)),
+                                Text(
+                                  m.bervarian ? '${m.category} · Mulai ${rupiah(m.hargaTampil)}' : '${m.category} · ${rupiah(m.price)}',
+                                  style: AppText.small.copyWith(color: AppColors.muted),
+                                ),
                               ],
                             ),
                           ),
@@ -191,6 +194,156 @@ Future<String?> _dialogKategoriBaru(BuildContext context) async {
   return (nama == null || nama.isEmpty) ? null : nama;
 }
 
+/// Editor SATU varian menu (Model B, v0.40.0): nama, harga,
+/// harga ojol, kemasan dine-in/take-away, waste %, dan resep
+/// varian — editor resepnya komponen bersama
+/// [EditorResepBahan], sama seperti resep tingkat menu.
+/// Mengembalikan varian hasil edit (objek BARU; pemanggil
+/// yang mengganti di daftar), atau null bila batal.
+/// [namaTerpakai] = nama varian LAIN di menu yang sama —
+/// nama tidak boleh kembar dalam satu menu.
+Future<VarianMenu?> showVarianEditor(
+  BuildContext context, {
+  VarianMenu? awal,
+  required List<Ingredient> ingredients,
+  List<String> namaTerpakai = const [],
+}) async {
+  final namaCtrl = TextEditingController(text: awal?.nama ?? '');
+  final hargaCtrl = TextEditingController(text: awal == null || awal.harga == 0 ? '' : ThousandsFormatter.format(awal.harga));
+  final ojolCtrl = TextEditingController(text: awal == null || awal.hargaOjol == 0 ? '' : ThousandsFormatter.format(awal.hargaOjol));
+  final kemasanDICtrl = TextEditingController(text: awal == null || awal.biayaKemasanDineIn == 0 ? '' : ThousandsFormatter.format(awal.biayaKemasanDineIn));
+  final kemasanTACtrl = TextEditingController(text: awal == null || awal.biayaKemasanTakeAway == 0 ? '' : ThousandsFormatter.format(awal.biayaKemasanTakeAway));
+  final wasteCtrl = TextEditingController(text: awal == null || awal.persenWaste == 0 ? '' : '${awal.persenWaste}'.replaceAll('.', ','));
+  // Salinan kerja resep (asli hanya berubah saat disimpan).
+  final resep = <RecipeLine>[for (final r in awal?.resep ?? const <RecipeLine>[]) RecipeLine(ingredientId: r.ingredientId, qty: r.qty)];
+  String? error;
+  final hasil = await showAppSheet<VarianMenu>(
+    context: context,
+    isScrollControlled: true,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setSheet) {
+        int bacaRp(TextEditingController c) => int.tryParse(c.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+        return FormSheet(
+          title: awal == null ? 'Tambah Varian' : 'Ubah Varian',
+          showClose: true,
+          saveLabel: awal == null ? 'Simpan Varian' : 'Simpan Perubahan',
+          errorText: error,
+          onSave: () {
+            final nama = namaCtrl.text.trim();
+            final harga = bacaRp(hargaCtrl);
+            if (nama.isEmpty) {
+              setSheet(() => error = 'Nama varian belum diisi.');
+              return;
+            }
+            if (namaTerpakai.any((n) => n.trim().toLowerCase() == nama.toLowerCase())) {
+              setSheet(() => error = 'Nama varian "$nama" sudah ada di menu ini.');
+              return;
+            }
+            if (harga <= 0) {
+              setSheet(() => error = 'Harga varian harus angka lebih dari 0.');
+              return;
+            }
+            Navigator.of(ctx).pop(VarianMenu(
+              id: awal?.id ?? 'v${DateTime.now().millisecondsSinceEpoch}',
+              nama: nama,
+              harga: harga,
+              hargaOjol: bacaRp(ojolCtrl),
+              resep: resep,
+              biayaKemasanDineIn: bacaRp(kemasanDICtrl),
+              biayaKemasanTakeAway: bacaRp(kemasanTACtrl),
+              persenWaste: (double.tryParse(wasteCtrl.text.trim().replaceAll(',', '.')) ?? 0).clamp(0, 100).toDouble(),
+            ));
+          },
+          children: [
+            const FormLabel('Nama Varian'),
+            TextField(
+              controller: namaCtrl,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(hintText: 'Contoh: Cup Sedang'),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            const FormLabel('Harga (Rp)'),
+            TextField(
+              controller: hargaCtrl,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly, const ThousandsFormatter()],
+              decoration: const InputDecoration(prefixText: 'Rp ', hintText: '15.000'),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            const FormLabel('Harga Ojol (Rp) — boleh kosong'),
+            TextField(
+              controller: ojolCtrl,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly, const ThousandsFormatter()],
+              decoration: const InputDecoration(prefixText: 'Rp ', hintText: 'Sama dengan harga biasa'),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            const FormLabel('Kemasan per Porsi (Rp)'),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Dine-in', style: AppText.small.copyWith(color: AppColors.muted)),
+                      const SizedBox(height: AppSpacing.xs),
+                      TextField(
+                        controller: kemasanDICtrl,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly, const ThousandsFormatter()],
+                        decoration: const InputDecoration(hintText: '0'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Take-away', style: AppText.small.copyWith(color: AppColors.muted)),
+                      const SizedBox(height: AppSpacing.xs),
+                      TextField(
+                        controller: kemasanTACtrl,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly, const ThousandsFormatter()],
+                        decoration: const InputDecoration(hintText: '0'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            const FormLabel('Penyusutan / Waste (%)'),
+            TextField(
+              controller: wasteCtrl,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+              decoration: const InputDecoration(hintText: '0', suffixText: '%'),
+            ),
+            const SizedBox(height: AppSpacing.xl),
+            const FormLabel('Resep Varian — Bahan per Porsi'),
+            if (ingredients.isEmpty)
+              Text('Belum ada bahan. Tambah dulu bahan di Stok Bahan, lalu kembali ke sini.', style: AppText.caption.copyWith(color: AppColors.muted))
+            else ...[
+              EditorResepBahan(resep: resep, ingredients: ingredients, onBerubah: () => setSheet(() {})),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                'Takaran varian ini sendiri — cup lebih besar boleh beda takaran dari varian lain.',
+                style: AppText.caption.copyWith(color: AppColors.muted),
+              ),
+            ],
+          ],
+        );
+      },
+    ),
+  );
+  disposeControllersLater([namaCtrl, hargaCtrl, ojolCtrl, kemasanDICtrl, kemasanTACtrl, wasteCtrl]);
+  return hasil;
+}
+
 Future<void> showMenuEditor(
   BuildContext context, {
   MenuItem? initial,
@@ -200,6 +353,7 @@ Future<void> showMenuEditor(
   List<Ingredient> ingredients = const [],
   List<MenuItem> allMenus = const [],
   List<String> kategoriList = const [],
+  String? fokusVarianId,
 }) async {
   final item = initial;
   final menuId = item?.id ?? 'm${DateTime.now().millisecondsSinceEpoch}';
@@ -209,6 +363,22 @@ Future<void> showMenuEditor(
   // Salinan kerja resep & isi bundle (asli hanya berubah saat Simpan).
   final resep = <RecipeLine>[for (final r in item?.recipe ?? const <RecipeLine>[]) RecipeLine(ingredientId: r.ingredientId, qty: r.qty)];
   final isiBundle = <BundleLine>[for (final b in item?.bundle ?? const <BundleLine>[]) BundleLine(menuId: b.menuId, qty: b.qty)];
+  // Salinan kerja varian (v0.40.0): salinan DALAM (resep
+  // ikut disalin) supaya batal tidak mengubah data asli.
+  VarianMenu salinVarian(VarianMenu v) => VarianMenu(
+        id: v.id,
+        nama: v.nama,
+        harga: v.harga,
+        hargaOjol: v.hargaOjol,
+        resep: [for (final r in v.resep) RecipeLine(ingredientId: r.ingredientId, qty: r.qty)],
+        biayaKemasanDineIn: v.biayaKemasanDineIn,
+        biayaKemasanTakeAway: v.biayaKemasanTakeAway,
+        persenWaste: v.persenWaste,
+      );
+  final daftarVarian = <VarianMenu>[for (final v in item?.varian ?? const <VarianMenu>[]) salinVarian(v)];
+  // Editor varian yang diminta dibuka otomatis (dari lembar
+  // rincian HPP varian) hanya dibuka SEKALI.
+  var fokusVarianDibuka = false;
   // Daftar kategori dari induk (CRUD kategori v0.17.0); kosong
   // = pakai bawaan. Kategori baru juga bisa dibuat dari sini —
   // induk mendaftarkannya otomatis saat menu disimpan.
@@ -230,6 +400,7 @@ Future<void> showMenuEditor(
         imagePath ?? '',
         resep.map((r) => '${r.ingredientId}:${r.qty}').join(','),
         isiBundle.map((b) => '${b.menuId}:${b.qty}').join(','),
+        daftarVarian.map((v) => '${v.id}:${v.nama}:${v.harga}:${v.hargaOjol}:${v.biayaKemasanDineIn}:${v.biayaKemasanTakeAway}:${v.persenWaste}:${v.resep.map((r) => '${r.ingredientId}:${r.qty}').join(',')}').join(';'),
       ].join('|');
   final awal = snapshot();
 
@@ -274,33 +445,51 @@ Future<void> showMenuEditor(
           return hasil;
         }
 
-        Future<void> tambahBahanResep() async {
-          final belum = ingredients.where((i) => !resep.any((r) => r.ingredientId == i.id)).toList();
-          if (belum.isEmpty) return;
-          final dipilih = await showDialog<Ingredient>(
-            context: ctx,
-            builder: (dctx) => AlertDialog(
-              title: const Text('Pilih Bahan'),
-              content: SizedBox(
-                width: double.maxFinite,
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    for (final ing in belum)
-                      ListTile(
-                        title: Text(ing.name),
-                        subtitle: Text('per ${ing.unit}'),
-                        onTap: () => Navigator.of(dctx).pop(ing),
-                      ),
-                  ],
-                ),
-              ),
-            ),
+        // --- Varian (v0.40.0): edit/tambah/hapus di daftar
+        // kerja; editornya sheet terpisah showVarianEditor.
+        Future<void> editVarian(VarianMenu v) async {
+          final hasil = await showVarianEditor(
+            ctx,
+            awal: v,
+            ingredients: ingredients,
+            namaTerpakai: [for (final x in daftarVarian) if (x.id != v.id) x.nama],
           );
-          if (dipilih == null) return;
-          final qty = await tanyaTakaran('Takaran ${dipilih.name} per porsi (${dipilih.unit})', 0);
-          if (qty == null || qty <= 0) return;
-          setSheet(() => resep.add(RecipeLine(ingredientId: dipilih.id, qty: qty)));
+          if (hasil == null) return;
+          setSheet(() {
+            final i = daftarVarian.indexWhere((x) => x.id == v.id);
+            if (i >= 0) daftarVarian[i] = hasil;
+          });
+        }
+
+        Future<void> tambahVarian() async {
+          final hasil = await showVarianEditor(
+            ctx,
+            ingredients: ingredients,
+            namaTerpakai: [for (final x in daftarVarian) x.nama],
+          );
+          if (hasil == null) return;
+          setSheet(() => daftarVarian.add(hasil));
+        }
+
+        // Jalur migrasi: harga+resep+kemasan+waste tingkat
+        // menu saat ini menjadi varian pertama (nama bawaan
+        // 'Sedang', bisa diubah di editor yang langsung
+        // terbuka) — untuk data yang sudah terlanjur diisi
+        // klien sebelum ada varian.
+        Future<void> jadikanVarian() async {
+          final hargaKini = int.tryParse(priceCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+          final v = VarianMenu(
+            id: 'v${DateTime.now().millisecondsSinceEpoch}',
+            nama: 'Sedang',
+            harga: hargaKini,
+            hargaOjol: int.tryParse(ojolCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0,
+            resep: [for (final r in resep) RecipeLine(ingredientId: r.ingredientId, qty: r.qty)],
+            biayaKemasanDineIn: item?.biayaKemasanDineIn ?? 0,
+            biayaKemasanTakeAway: item?.biayaKemasanTakeAway ?? 0,
+            persenWaste: item?.persenWaste ?? 0,
+          );
+          setSheet(() => daftarVarian.add(v));
+          await editVarian(v);
         }
 
         Future<void> tambahIsiBundle() async {
@@ -332,9 +521,18 @@ Future<void> showMenuEditor(
           setSheet(() => isiBundle.add(BundleLine(menuId: dipilih.id, qty: qty.round())));
         }
 
-        String namaBahan(String id) => ingredients.where((i) => i.id == id).map((i) => i.name).firstOrNull ?? '(bahan terhapus)';
-        String satuanBahan(String id) => ingredients.where((i) => i.id == id).map((i) => i.satuanResep).firstOrNull ?? '';
         String namaMenu(String id) => allMenus.where((m) => m.id == id).map((m) => m.name).firstOrNull ?? '(menu terhapus)';
+
+        // Fokus varian dari lembar rincian HPP (v0.40.0):
+        // editor varian yang diminta dibuka otomatis sekali
+        // sesudah sheet ini tampil.
+        if (fokusVarianId != null && !fokusVarianDibuka) {
+          fokusVarianDibuka = true;
+          final target = daftarVarian.where((v) => v.id == fokusVarianId).firstOrNull;
+          if (target != null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => editVarian(target));
+          }
+        }
 
         return GuardBack(
           dirty: () => snapshot() != awal,
@@ -358,15 +556,31 @@ Future<void> showMenuEditor(
                   },
             onSave: () {
               final name = nameCtrl.text.trim();
-              final price = int.tryParse(priceCtrl.text.replaceAll(RegExp(r'[^0-9]'), ''));
               if (name.isEmpty) {
                 setSheet(() => error = 'Nama menu belum diisi.');
                 return;
               }
-              if (price == null || price <= 0) {
+              final priceMentah = int.tryParse(priceCtrl.text.replaceAll(RegExp(r'[^0-9]'), ''));
+              // Menu bervarian (v0.40.0): harga tingkat menu
+              // tidak menentukan apa pun — validasinya per
+              // varian. Harga menu disimpan mengikuti varian
+              // pertama supaya sisa tampilan lama tetap masuk
+              // akal.
+              if (daftarVarian.isNotEmpty) {
+                final namaKecil = daftarVarian.map((v) => v.nama.trim().toLowerCase()).toList();
+                if (namaKecil.toSet().length != namaKecil.length) {
+                  setSheet(() => error = 'Ada nama varian yang kembar di menu ini.');
+                  return;
+                }
+                if (daftarVarian.any((v) => v.harga <= 0)) {
+                  setSheet(() => error = 'Ada varian yang harganya belum diisi — ketuk variannya untuk melengkapi.');
+                  return;
+                }
+              } else if (priceMentah == null || priceMentah <= 0) {
                 setSheet(() => error = 'Harga harus angka lebih dari 0.');
                 return;
               }
+              final price = (priceMentah != null && priceMentah > 0) ? priceMentah : daftarVarian.first.harga;
               final ojol = int.tryParse(ojolCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
               if (item == null) {
                 onAdd(MenuItem(
@@ -381,6 +595,7 @@ Future<void> showMenuEditor(
                   priceOjol: ojol,
                   recipe: resep,
                   bundle: isiBundle,
+                  varian: daftarVarian,
                 ));
               } else {
                 item.name = name;
@@ -393,6 +608,7 @@ Future<void> showMenuEditor(
                 item.priceOjol = ojol;
                 item.recipe = resep;
                 item.bundle = isiBundle;
+                item.varian = daftarVarian;
                 onChanged();
               }
               Navigator.of(ctx).pop();
@@ -453,23 +669,36 @@ Future<void> showMenuEditor(
                 ],
               ),
               const SizedBox(height: AppSpacing.lg),
-              const FormLabel('Harga (Rp)'),
-              TextField(
-                controller: priceCtrl,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly, const ThousandsFormatter()],
-                decoration: const InputDecoration(prefixText: 'Rp ', hintText: '18.000'),
-                onChanged: (_) => setSheet(() {}),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              const FormLabel('Harga Ojol (Rp) — boleh kosong'),
-              TextField(
-                controller: ojolCtrl,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly, const ThousandsFormatter()],
-                decoration: const InputDecoration(prefixText: 'Rp ', hintText: 'Sama dengan harga biasa'),
-                onChanged: (_) => setSheet(() {}),
-              ),
+              if (daftarVarian.isEmpty) ...[
+                const FormLabel('Harga (Rp)'),
+                TextField(
+                  controller: priceCtrl,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, const ThousandsFormatter()],
+                  decoration: const InputDecoration(prefixText: 'Rp ', hintText: '18.000'),
+                  onChanged: (_) => setSheet(() {}),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                const FormLabel('Harga Ojol (Rp) — boleh kosong'),
+                TextField(
+                  controller: ojolCtrl,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, const ThousandsFormatter()],
+                  decoration: const InputDecoration(prefixText: 'Rp ', hintText: 'Sama dengan harga biasa'),
+                  onChanged: (_) => setSheet(() {}),
+                ),
+              ] else
+                // Menu bervarian (v0.40.0): harga & resep
+                // tingkat menu tidak dipakai lagi.
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  decoration: BoxDecoration(color: AppColors.accentSoft, borderRadius: BorderRadius.circular(AppRadius.md)),
+                  child: Text(
+                    'Harga & resep diatur per varian — ubah lewat daftar Varian di bawah.',
+                    style: AppText.small.copyWith(color: AppColors.accentDark, fontWeight: FontWeight.w600),
+                  ),
+                ),
               const SizedBox(height: AppSpacing.lg),
               const FormLabel('Warna Kartu'),
               Wrap(
@@ -536,47 +765,78 @@ Future<void> showMenuEditor(
                   Switch(value: isDrink, onChanged: (v) => setSheet(() => isDrink = v)),
                 ],
               ),
+              if (daftarVarian.isEmpty) ...[
+                const SizedBox(height: AppSpacing.xl),
+                const FormLabel('Resep — Bahan per Porsi'),
+                if (ingredients.isEmpty)
+                  Text('Belum ada bahan. Tambah dulu bahan di Stok Bahan, lalu kembali ke sini.', style: AppText.caption.copyWith(color: AppColors.muted))
+                else ...[
+                  EditorResepBahan(resep: resep, ingredients: ingredients, onBerubah: () => setSheet(() {})),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    'Menu terjual di kasir otomatis memotong stok bahan sesuai resep ini.',
+                    style: AppText.caption.copyWith(color: AppColors.muted),
+                  ),
+                ],
+              ],
               const SizedBox(height: AppSpacing.xl),
-              const FormLabel('Resep — Bahan per Porsi'),
-              if (ingredients.isEmpty)
-                Text('Belum ada bahan. Tambah dulu bahan di Stok Bahan, lalu kembali ke sini.', style: AppText.caption.copyWith(color: AppColors.muted))
-              else ...[
-                for (final r in resep)
+              const FormLabel('Varian — Ukuran & Harga per Varian'),
+              if (daftarVarian.isEmpty) ...[
+                Text(
+                  'Untuk menu dengan beberapa ukuran (mis. 3 ukuran cup): tiap varian punya harga & resep sendiri, dan HPP/marginnya dihitung per varian.',
+                  style: AppText.caption.copyWith(color: AppColors.muted),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                OutlinedButton.icon(
+                  onPressed: jadikanVarian,
+                  icon: const Icon(Ikon.add, size: 18),
+                  label: const Text('Jadikan Varian'),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  'Tombol ini mengubah harga & resep di atas menjadi varian pertama. Sesudah menu punya varian, harga & resep diatur per varian.',
+                  style: AppText.caption.copyWith(color: AppColors.muted),
+                ),
+              ] else ...[
+                for (final v in daftarVarian)
                   Padding(
                     padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                     child: Row(
                       children: [
-                        Expanded(child: Text(namaBahan(r.ingredientId), style: AppText.body.copyWith(fontWeight: FontWeight.w600))),
-                        InkWell(
-                          onTap: () async {
-                            final q = await tanyaTakaran('Takaran ${namaBahan(r.ingredientId)} per porsi (${satuanBahan(r.ingredientId)})', r.qty);
-                            if (q != null && q > 0) setSheet(() => r.qty = q);
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
-                            decoration: BoxDecoration(color: AppColors.track, borderRadius: BorderRadius.circular(AppRadius.sm)),
-                            child: Text('${_qtyTeks(r.qty)} ${satuanBahan(r.ingredientId)}', style: AppText.small.copyWith(fontWeight: FontWeight.w700)),
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => editVarian(v),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(v.nama, style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
+                                Text(
+                                  '${rupiah(v.harga)} · ${v.resep.isEmpty ? 'belum ada resep' : '${v.resep.length} bahan'}',
+                                  style: AppText.caption.copyWith(color: AppColors.muted),
+                                ),
+                              ],
+                            ),
                           ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Ikon.edit_outlined, size: 19),
+                          color: AppColors.accentDark,
+                          tooltip: 'Ubah varian',
+                          onPressed: () => editVarian(v),
                         ),
                         IconButton(
                           icon: const Icon(Ikon.close, size: 18),
                           color: AppColors.danger,
-                          tooltip: 'Hapus dari resep',
-                          onPressed: () => setSheet(() => resep.remove(r)),
+                          tooltip: 'Hapus varian',
+                          onPressed: () => setSheet(() => daftarVarian.remove(v)),
                         ),
                       ],
                     ),
                   ),
-                if (resep.length < ingredients.length)
-                  OutlinedButton.icon(
-                    onPressed: tambahBahanResep,
-                    icon: const Icon(Ikon.add, size: 18),
-                    label: const Text('Tambah Bahan'),
-                  ),
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  'Menu terjual di kasir otomatis memotong stok bahan sesuai resep ini.',
-                  style: AppText.caption.copyWith(color: AppColors.muted),
+                OutlinedButton.icon(
+                  onPressed: tambahVarian,
+                  icon: const Icon(Ikon.add, size: 18),
+                  label: const Text('Tambah Varian'),
                 ),
               ],
               const SizedBox(height: AppSpacing.xl),
@@ -624,7 +884,9 @@ Future<void> showMenuEditor(
               Builder(
                 builder: (_) {
                   final hargaKini = int.tryParse(priceCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
-                  if ((resep.isEmpty && isiBundle.isEmpty) || hargaKini <= 0) return const SizedBox.shrink();
+                  // Menu bervarian: pratinjau tingkat menu
+                  // tidak berlaku (HPP-nya per varian).
+                  if (daftarVarian.isNotEmpty || (resep.isEmpty && isiBundle.isEmpty) || hargaKini <= 0) return const SizedBox.shrink();
                   final contoh = MenuItem(
                     id: menuId,
                     name: nameCtrl.text,
@@ -661,8 +923,6 @@ Future<void> showMenuEditor(
   );
   disposeControllersLater([nameCtrl, priceCtrl, ojolCtrl]);
 }
-
-String _qtyTeks(double v) => v == v.roundToDouble() ? '${v.round()}' : '$v'.replaceAll('.', ',');
 
 class _PratinjauFoto extends StatelessWidget {
   const _PratinjauFoto({required this.imagePath, required this.color, required this.icon});

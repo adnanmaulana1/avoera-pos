@@ -1038,7 +1038,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         for (final l in lama.lines) {
           final menu = _menus.where((m) => m.name == l.nama).firstOrNull;
           if (menu == null) continue;
-          kebutuhanBahan(menu, _menus, ingredients: _ingredients).forEach((idBahan, qty) {
+          // Stok kembali memakai resep varian yang TERJUAL
+          // (v0.40.0): nama varian dibaca dari keterangan
+          // baris — teks lama/'Reguler' jatuh ke resep dasar.
+          kebutuhanBahan(menu, _menus, ingredients: _ingredients, namaVarian: namaVarianDariTeks(l.keterangan)).forEach((idBahan, qty) {
             kebutuhan[idBahan] = (kebutuhan[idBahan] ?? 0) + qty * l.qty;
           });
         }
@@ -1605,6 +1608,66 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       allMenus: _menus,
       kategoriList: _kategoriEfektif,
     );
+  }
+
+  /// Buka editor menu LANGSUNG ke editor satu varian
+  /// (v0.40.0) — tombol Ubah Resep di lembar rincian varian
+  /// pada HPP & Margin harus mengedit resep varian itu,
+  /// bukan resep tingkat menu.
+  Future<void> _bukaEditorMenuVarian(MenuItem m, VarianMenu v) async {
+    await showMenuEditor(
+      context,
+      initial: m,
+      onAdd: _addMenu,
+      onChanged: _menuChanged,
+      onDelete: _deleteMenu,
+      ingredients: _ingredients,
+      allMenus: _menus,
+      kategoriList: _kategoriEfektif,
+      fokusVarianId: v.id,
+    );
+  }
+
+  /// Ganti harga satu varian dari lembar rincian HPP &
+  /// Margin (v0.40.0): kolom varian biasa — disimpan &
+  /// disinkronkan lewat jalur perubahan menu yang sama.
+  void _ubahHargaVarianDariMargin(MenuItem menu, VarianMenu varian, int hargaBaru) {
+    final m = _menus.where((x) => x.id == menu.id).firstOrNull;
+    final v = m?.varian.where((x) => x.id == varian.id).firstOrNull;
+    if (m == null || v == null || hargaBaru <= 0 || v.harga == hargaBaru) return;
+    v.harga = hargaBaru;
+    _menuChanged();
+    if (mounted) {
+      tampilToast(context, 'Harga ${m.name} · ${v.nama} diganti jadi ${rupiah(hargaBaru)}.', icon: Ikon.sell_outlined);
+    }
+  }
+
+  /// Simpan kemasan + penyusutan satu varian dari lembar
+  /// rincian HPP & Margin (v0.40.0).
+  void _simpanBiayaVarian(MenuItem menu, VarianMenu varian, int kemasanDineIn, int kemasanTakeAway, double persenWaste) {
+    final m = _menus.where((x) => x.id == menu.id).firstOrNull;
+    final v = m?.varian.where((x) => x.id == varian.id).firstOrNull;
+    if (m == null || v == null) return;
+    v.biayaKemasanDineIn = kemasanDineIn;
+    v.biayaKemasanTakeAway = kemasanTakeAway;
+    v.persenWaste = persenWaste;
+    _menuChanged();
+    if (mounted) {
+      tampilToast(context, 'Kemasan & penyusutan ${m.name} · ${v.nama} disimpan.', icon: Ikon.check_circle_outline);
+    }
+  }
+
+  /// Terapkan harga ojol hasil simulasi ke satu varian
+  /// dari lembar rincian HPP & Margin (v0.40.0).
+  void _ubahHargaOjolVarianDariMargin(MenuItem menu, VarianMenu varian, int hargaOjol) {
+    final m = _menus.where((x) => x.id == menu.id).firstOrNull;
+    final v = m?.varian.where((x) => x.id == varian.id).firstOrNull;
+    if (m == null || v == null || hargaOjol <= 0) return;
+    v.hargaOjol = hargaOjol;
+    _menuChanged();
+    if (mounted) {
+      tampilToast(context, 'Harga ojol ${m.name} · ${v.nama} disimpan ${rupiah(hargaOjol)}.', icon: Ikon.sell_outlined);
+    }
   }
 
   /// Halaman Resep Menu: daftar semua menu + status
@@ -2303,7 +2366,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       // pernah minus — berhenti di 0.
       final kebutuhan = <String, double>{};
       for (final c in _cart) {
-        kebutuhanBahan(c.menu, _menus, ingredients: _ingredients).forEach((idBahan, qty) {
+        // Potongan stok mengikuti resep varian yang dipilih
+        // kasir (v0.40.0): nama varian dari teks varian
+        // keranjang ('<varian> · <gula>' → nama variannya).
+        kebutuhanBahan(c.menu, _menus, ingredients: _ingredients, namaVarian: namaVarianDariTeks(c.variant)).forEach((idBahan, qty) {
           kebutuhan[idBahan] = (kebutuhan[idBahan] ?? 0) + qty * c.qty;
         });
       }
@@ -2610,6 +2676,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onIsiHargaBahan: _isiHargaBahan,
         onSimpanBiaya: _simpanBiayaMenu,
         onUbahHargaOjol: _ubahHargaOjolDariMargin,
+        onAturResepVarian: _bukaEditorMenuVarian,
+        onUbahHargaVarian: _ubahHargaVarianDariMargin,
+        onSimpanBiayaVarian: _simpanBiayaVarian,
+        onUbahHargaOjolVarian: _ubahHargaOjolVarianDariMargin,
       ),
     ];
 

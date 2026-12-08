@@ -292,7 +292,11 @@ class _KasirScreenState extends State<KasirScreen> {
                       item: _filtered[i],
                       onTap: () => _openVariantSheet(_filtered[i]),
                       // Tambah cepat: makanan tidak pakai varian gula.
-                      onQuickAdd: () => widget.onAdd(_filtered[i], _filtered[i].isDrink ? 'Reguler · Gula normal' : 'Reguler', _filtered[i].price, ''),
+                      // Menu BERVARIAN tidak ditebak variannya —
+                      // tombol + membuka sheet pemilih (v0.40.0).
+                      onQuickAdd: () => _filtered[i].bervarian
+                          ? _openVariantSheet(_filtered[i])
+                          : widget.onAdd(_filtered[i], _filtered[i].isDrink ? 'Reguler · Gula normal' : 'Reguler', _filtered[i].price, ''),
                     ),
                   ),
           ),
@@ -378,7 +382,12 @@ class _KasirScreenState extends State<KasirScreen> {
   }
 
   Future<void> _openVariantSheet(MenuItem item) async {
-    var size = 'Reguler';
+    // Varian terpilih untuk menu bervarian (bawaan: varian
+    // pertama). Menu biasa tidak memilih apa pun — nilai
+    // varian keranjangnya tetap 'Reguler' (v0.40.0: baris
+    // ukuran hardcoded 'Besar (+Rp4.000)' DIHAPUS; ukuran
+    // sekarang varian asli buatan pemilik).
+    VarianMenu? varianPilih = item.bervarian ? item.varian.first : null;
     var sugar = 'Gula normal';
     var qty = 1;
     final noteCtrl = TextEditingController();
@@ -387,8 +396,7 @@ class _KasirScreenState extends State<KasirScreen> {
       isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) {
-          final extra = size == 'Besar' ? 4000 : 0;
-          final unit = item.price + extra;
+          final unit = varianPilih?.harga ?? item.price;
           return Padding(
             padding: EdgeInsets.fromLTRB(AppSpacing.xl, AppSpacing.md, AppSpacing.xl, AppSpacing.lg + MediaQuery.viewInsetsOf(ctx).bottom),
             child: Column(
@@ -403,20 +411,23 @@ class _KasirScreenState extends State<KasirScreen> {
                     Text(rupiah(unit), style: AppText.body.copyWith(fontWeight: FontWeight.w700, color: AppColors.accentDark)),
                   ],
                 ),
-                const SizedBox(height: AppSpacing.lg),
-                Text('Ukuran', style: AppText.body.copyWith(fontWeight: FontWeight.w700)),
-                const SizedBox(height: AppSpacing.sm),
-                Wrap(
-                  spacing: AppSpacing.sm,
-                  children: [
-                    for (final s in ['Reguler', 'Besar (+Rp4.000)'])
-                      AppChip(
-                        label: s,
-                        selected: (s.startsWith('Besar') ? 'Besar' : 'Reguler') == size,
-                        onSelected: (_) => setSheet(() => size = s.startsWith('Besar') ? 'Besar' : 'Reguler'),
-                      ),
-                  ],
-                ),
+                if (item.bervarian) ...[
+                  const SizedBox(height: AppSpacing.lg),
+                  Text('Varian', style: AppText.body.copyWith(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: AppSpacing.sm),
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.sm,
+                    children: [
+                      for (final v in item.varian)
+                        AppChip(
+                          label: '${v.nama} · ${rupiah(v.harga)}',
+                          selected: varianPilih?.id == v.id,
+                          onSelected: (_) => setSheet(() => varianPilih = v),
+                        ),
+                    ],
+                  ),
+                ],
                 if (item.isDrink) ...[
                   const SizedBox(height: AppSpacing.md),
                   Text('Level Gula', style: AppText.body.copyWith(fontWeight: FontWeight.w700)),
@@ -450,7 +461,13 @@ class _KasirScreenState extends State<KasirScreen> {
                       child: PrimaryButton(
                         label: 'Tambah · ${rupiah(unit * qty)}',
                         onPressed: () {
-                          final variant = item.isDrink ? '$size · $sugar' : size;
+                          // Nama varian mengalir lewat teks
+                          // varian keranjang seperti biasa;
+                          // minuman menambahkan level gula
+                          // sesudah ' · ' (namaVarianDariTeks
+                          // membaca bagian pertamanya).
+                          final dasar = varianPilih?.nama ?? 'Reguler';
+                          final variant = item.isDrink ? '$dasar · $sugar' : dasar;
                           for (var i = 0; i < qty; i++) {
                             widget.onAdd(item, variant, unit, noteCtrl.text.trim());
                           }
@@ -731,7 +748,14 @@ class _MenuCardState extends State<_MenuCard> {
               ),
               Row(
                 children: [
-                  Expanded(child: Text(rupiah(item.price), style: AppText.body.copyWith(fontWeight: FontWeight.w800))),
+                  // Menu bervarian: harga termurah + 'Mulai'
+                  // (v0.40.0) — harga pastinya dipilih di sheet.
+                  Expanded(
+                    child: Text(
+                      item.bervarian ? 'Mulai ${rupiah(item.hargaTampil)}' : rupiah(item.price),
+                      style: AppText.body.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                  ),
                   _Denyut(
                     pemicu: _tekanan,
                     child: QtyButton(

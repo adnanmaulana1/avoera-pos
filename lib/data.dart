@@ -4,13 +4,13 @@ import 'package:avoera_pos/ikon.dart';
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.39.0';
+const appVersion = '0.40.0';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 85;
+const appBuild = 86;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -294,6 +294,81 @@ class BundleLine {
       );
 }
 
+/// Satu varian menu (Model B, v0.40.0 — permintaan klien
+/// pilot yang memakai 3 ukuran cup): nama + harga + resep
+/// SENDIRI. Menu yang punya varian menjual & menghitung HPP
+/// per varian; harga & resep tingkat menu tidak dipakai lagi
+/// untuk penjualan/HPP menu itu. Kemasan & waste juga per
+/// varian karena cup besar memang beda kemasan dan takarannya.
+class VarianMenu {
+  VarianMenu({
+    required this.id,
+    required this.nama,
+    required this.harga,
+    this.hargaOjol = 0,
+    List<RecipeLine>? resep,
+    this.biayaKemasanDineIn = 0,
+    this.biayaKemasanTakeAway = 0,
+    this.persenWaste = 0,
+  }) : resep = resep ?? <RecipeLine>[];
+
+  final String id;
+  String nama;
+  int harga;
+
+  /// Harga khusus ojol varian ini. 0 = sama dengan [harga].
+  int hargaOjol;
+
+  /// Resep per porsi varian ini (bahan + takarannya sendiri).
+  List<RecipeLine> resep;
+
+  /// Biaya kemasan per porsi varian ini (Rp) — komponen HPP
+  /// di luar bahan, sama seperti tingkat menu.
+  int biayaKemasanDineIn;
+  int biayaKemasanTakeAway;
+
+  /// Penyusutan/waste bahan (%, dari biaya bahan varian ini).
+  double persenWaste;
+
+  /// Harga ojol efektif untuk tampilan.
+  int get hargaOjolEfektif => hargaOjol > 0 ? hargaOjol : harga;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'nama': nama,
+        'harga': harga,
+        'hargaOjol': hargaOjol,
+        'resep': resep.map((r) => r.toJson()).toList(),
+        'biayaKemasanDineIn': biayaKemasanDineIn,
+        'biayaKemasanTakeAway': biayaKemasanTakeAway,
+        'persenWaste': persenWaste,
+      };
+
+  factory VarianMenu.fromJson(Map<String, dynamic> j) => VarianMenu(
+        id: j['id'] as String? ?? 'v${(j['nama'] as String? ?? '').hashCode.abs()}',
+        nama: j['nama'] as String? ?? '',
+        harga: (j['harga'] as num?)?.toInt() ?? 0,
+        hargaOjol: (j['hargaOjol'] as num?)?.toInt() ?? 0,
+        resep: (j['resep'] as List?)?.map((e) => RecipeLine.fromJson(e as Map<String, dynamic>)).toList(),
+        biayaKemasanDineIn: (j['biayaKemasanDineIn'] as num?)?.toInt() ?? 0,
+        biayaKemasanTakeAway: (j['biayaKemasanTakeAway'] as num?)?.toInt() ?? 0,
+        persenWaste: (j['persenWaste'] as num?)?.toDouble() ?? 0,
+      );
+}
+
+/// Nama varian dari teks varian keranjang/transaksi. Teks
+/// varian minuman berbentuk `<nama varian> · <level gula>` —
+/// nama variannya adalah bagian SEBELUM ' · ' pertama. Teks
+/// kosong / 'Reguler' / nama tak dikenal ditafsirkan pemanggil
+/// sebagai resep dasar menu (kompat keranjang & transaksi
+/// lama). Satu-satunya penafsir resmi teks varian (v0.40.0).
+String namaVarianDariTeks(String teks) {
+  final t = teks.trim();
+  if (t.isEmpty) return '';
+  final i = t.indexOf(' · ');
+  return (i < 0 ? t : t.substring(0, i)).trim();
+}
+
 class MenuItem {
   MenuItem({
     required this.id,
@@ -310,9 +385,11 @@ class MenuItem {
     this.persenWaste = 0,
     List<RecipeLine>? recipe,
     List<BundleLine>? bundle,
+    List<VarianMenu>? varian,
   })  : iconIndex = _iconIndexOf(icon),
         recipe = recipe ?? <RecipeLine>[],
-        bundle = bundle ?? <BundleLine>[];
+        bundle = bundle ?? <BundleLine>[],
+        varian = varian ?? <VarianMenu>[];
   final String id;
   String name;
   String category;
@@ -348,7 +425,62 @@ class MenuItem {
   /// menjualnya memotong stok lewat resep menu komponennya.
   List<BundleLine> bundle;
 
+  /// Varian menu (Model B, v0.40.0): ukuran cup dsb. dengan
+  /// harga & resep masing-masing. Kosong = menu biasa —
+  /// harga & resep tingkat menu yang berlaku, persis seperti
+  /// sebelum fitur ini ada. Tidak kosong = harga & resep
+  /// tingkat menu TIDAK dipakai untuk penjualan/HPP.
+  List<VarianMenu> varian;
+
   bool get isBundle => bundle.isNotEmpty;
+
+  /// Menu ini punya varian? (Model B v0.40.0.)
+  bool get bervarian => varian.isNotEmpty;
+
+  /// Varian bernama persis [nama], atau null. Nama dari teks
+  /// varian keranjang diambil lewat [namaVarianDariTeks].
+  VarianMenu? varianDariNama(String nama) {
+    for (final v in varian) {
+      if (v.nama == nama) return v;
+    }
+    return null;
+  }
+
+  /// Harga yang ditampilkan untuk menu ini: varian termurah
+  /// bila bervarian (kartu kasir & daftar produk menambahkan
+  /// awalan 'Mulai'), selain itu harga menu.
+  int get hargaTampil {
+    if (!bervarian) return price;
+    var min = varian.first.harga;
+    for (final v in varian) {
+      if (v.harga < min) min = v.harga;
+    }
+    return min;
+  }
+
+  /// Harga ojol yang ditampilkan: varian termurah (harga
+  /// ojol efektifnya) bila bervarian, selain itu harga ojol
+  /// efektif menu.
+  int get hargaOjolTampil {
+    if (!bervarian) return hargaOjolEfektif;
+    var min = varian.first.hargaOjolEfektif;
+    for (final v in varian) {
+      if (v.hargaOjolEfektif < min) min = v.hargaOjolEfektif;
+    }
+    return min;
+  }
+
+  /// Resep efektif untuk satu penjualan bernama varian
+  /// [namaVarian]: resep varian itu bila namanya cocok,
+  /// selain itu resep tingkat menu (termasuk untuk menu
+  /// tanpa varian dan teks lama seperti 'Reguler'/'Besar').
+  List<RecipeLine> resepEfektif(String? namaVarian) {
+    if (namaVarian != null && namaVarian.isNotEmpty) {
+      final v = varianDariNama(namaVarian);
+      if (v != null) return v.resep;
+    }
+    return recipe;
+  }
 
   /// Harga ojol efektif untuk tampilan.
   int get hargaOjolEfektif => priceOjol > 0 ? priceOjol : price;
@@ -378,6 +510,7 @@ class MenuItem {
         'persenWaste': persenWaste,
         'recipe': recipe.map((r) => r.toJson()).toList(),
         'bundle': bundle.map((b) => b.toJson()).toList(),
+        'varian': varian.map((v) => v.toJson()).toList(),
       };
 
   factory MenuItem.fromJson(Map<String, dynamic> j) {
@@ -399,6 +532,8 @@ class MenuItem {
       persenWaste: (j['persenWaste'] as num?)?.toDouble() ?? 0,
       recipe: (j['recipe'] as List?)?.map((e) => RecipeLine.fromJson(e as Map<String, dynamic>)).toList(),
       bundle: (j['bundle'] as List?)?.map((e) => BundleLine.fromJson(e as Map<String, dynamic>)).toList(),
+      // Data lama belum punya kunci 'varian' → menu biasa.
+      varian: (j['varian'] as List?)?.map((e) => VarianMenu.fromJson(e as Map<String, dynamic>)).toList(),
     );
   }
 }
@@ -442,7 +577,12 @@ List<String> pilihanSatuanResep(String unit) => switch (unit) {
 /// dari satuan resep tiap bahan ke satuan stoknya
 /// (gram → kg dst.) — pemotong stok & penghitung HPP wajib
 /// memberikannya. Tanpa [ingredients], takaran mentah.
-Map<String, double> kebutuhanBahan(MenuItem m, List<MenuItem> semuaMenu, {List<Ingredient>? ingredients}) {
+///
+/// [namaVarian] (v0.40.0): nama varian yang terjual — bila
+/// cocok dengan varian menu ini, resep VARIAN itu yang
+/// dipakai. Bundle: komponen yang bervarian memakai resep
+/// varian PERTAMANYA (bundle tidak memilih varian komponen).
+Map<String, double> kebutuhanBahan(MenuItem m, List<MenuItem> semuaMenu, {List<Ingredient>? ingredients, String? namaVarian}) {
   final faktor = <String, double>{};
   if (ingredients != null) {
     for (final b in ingredients) {
@@ -459,12 +599,15 @@ Map<String, double> kebutuhanBahan(MenuItem m, List<MenuItem> semuaMenu, {List<I
     for (final b in m.bundle) {
       final komponen = semuaMenu.where((x) => x.id == b.menuId);
       if (komponen.isEmpty) continue;
-      for (final r in komponen.first.recipe) {
+      final k = komponen.first;
+      // Komponen bervarian: resep varian pertama (v0.40.0).
+      final resepKomponen = k.bervarian ? k.varian.first.resep : k.recipe;
+      for (final r in resepKomponen) {
         tambah(r, b.qty.toDouble());
       }
     }
   } else {
-    for (final r in m.recipe) {
+    for (final r in m.resepEfektif(namaVarian)) {
       tambah(r, 1);
     }
   }
@@ -475,9 +618,9 @@ Map<String, double> kebutuhanBahan(MenuItem m, List<MenuItem> semuaMenu, {List<I
 /// Bundle = jumlah HPP komponen × jumlahnya. Bahan yang harga
 /// belinya belum diisi menyumbang 0.
 /// HPP dari BAHAN saja (resep × harga beli) — tanpa kemasan
-/// & penyusutan.
-int hppBahanMenu(MenuItem m, List<MenuItem> semuaMenu, List<Ingredient> bahan) {
-  final kebutuhan = kebutuhanBahan(m, semuaMenu, ingredients: bahan);
+/// & penyusutan. [namaVarian] memilih resep varian (v0.40.0).
+int hppBahanMenu(MenuItem m, List<MenuItem> semuaMenu, List<Ingredient> bahan, {String? namaVarian}) {
+  final kebutuhan = kebutuhanBahan(m, semuaMenu, ingredients: bahan, namaVarian: namaVarian);
   var total = 0;
   kebutuhan.forEach((idBahan, qty) {
     final b = bahan.where((i) => i.id == idBahan);
@@ -502,14 +645,24 @@ class RincianHpp {
   int get hppUtama => bahan + susut + kemasanUtama;
 }
 
-RincianHpp rincianHppMenu(MenuItem m, List<MenuItem> semuaMenu, List<Ingredient> bahan) {
-  final b = hppBahanMenu(m, semuaMenu, bahan);
-  final susut = (b * m.persenWaste / 100).round();
-  return RincianHpp(bahan: b, susut: susut, kemasanDineIn: m.biayaKemasanDineIn, kemasanTakeAway: m.biayaKemasanTakeAway);
+/// Rincian HPP satu porsi. Bila [namaVarian] cocok dengan
+/// varian menu ini (v0.40.0), resep + kemasan + waste-nya
+/// dari VARIAN itu; selain itu dari tingkat menu.
+RincianHpp rincianHppMenu(MenuItem m, List<MenuItem> semuaMenu, List<Ingredient> bahan, {String? namaVarian}) {
+  final b = hppBahanMenu(m, semuaMenu, bahan, namaVarian: namaVarian);
+  final v = namaVarian == null ? null : m.varianDariNama(namaVarian);
+  final susut = (b * (v?.persenWaste ?? m.persenWaste) / 100).round();
+  return RincianHpp(
+    bahan: b,
+    susut: susut,
+    kemasanDineIn: v?.biayaKemasanDineIn ?? m.biayaKemasanDineIn,
+    kemasanTakeAway: v?.biayaKemasanTakeAway ?? m.biayaKemasanTakeAway,
+  );
 }
 
 /// HPP per porsi PENUH: bahan + penyusutan + kemasan utama.
-int hppMenu(MenuItem m, List<MenuItem> semuaMenu, List<Ingredient> bahan) => rincianHppMenu(m, semuaMenu, bahan).hppUtama;
+int hppMenu(MenuItem m, List<MenuItem> semuaMenu, List<Ingredient> bahan, {String? namaVarian}) =>
+    rincianHppMenu(m, semuaMenu, bahan, namaVarian: namaVarian).hppUtama;
 
 /// Kode produk tampilan (gaya PRD-001 di referensi Kasaba) — diturunkan
 /// dari id menu supaya stabil walau urutan daftar berubah.
@@ -1007,36 +1160,60 @@ class TxRecord {
 /// diisi (HPP terbaca 0 — bukan berarti marginnya 100%).
 enum StatusMargin { terhitung, tanpaResep, hargaBahanKosong }
 
-/// Margin satu menu dari harga jual vs HPP resep saat ini.
+/// Margin satu menu — atau SATU VARIAN dari menu bervarian
+/// (v0.40.0) — dari harga jual vs HPP resep saat ini.
 class MarginMenu {
-  const MarginMenu({required this.menu, required this.hpp, required this.status});
+  const MarginMenu({required this.menu, required this.hpp, required this.status, this.varian});
   final MenuItem menu;
   final int hpp;
   final StatusMargin status;
 
-  int get untung => menu.price - hpp;
+  /// Varian yang diwakili entri ini; null = entri tingkat
+  /// menu (menu tanpa varian). Layar rincian memakai ini
+  /// untuk mengedit harga/resep/kemasan VARIAN yang benar.
+  final VarianMenu? varian;
+
+  /// Harga jual entri ini: harga varian bila bervarian,
+  /// selain itu harga menu.
+  int get harga => varian?.harga ?? menu.price;
+
+  /// Label tampilan: 'Nama Menu', atau
+  /// 'Nama Menu · Nama Varian' untuk entri varian.
+  String get label => varian == null ? menu.name : '${menu.name} · ${varian!.nama}';
+
+  int get untung => harga - hpp;
 
   /// Persen margin dari harga jual: (harga − HPP) ÷ harga × 100.
-  double get persen => menu.price <= 0 ? 0 : untung / menu.price * 100;
+  double get persen => harga <= 0 ? 0 : untung / harga * 100;
 }
 
 /// Margin SEMUA menu, terurut: yang terhitung dulu dengan
 /// margin paling tipis di atas (itulah gunanya laporan ini),
-/// sisanya menurut abjad nama.
+/// sisanya menurut abjad nama. Menu bervarian menghasilkan
+/// SATU entri PER VARIAN (v0.40.0); menu biasa satu entri.
 List<MarginMenu> hitungMarginMenu({required List<MenuItem> menus, required List<Ingredient> ingredients}) {
   final hasil = <MarginMenu>[];
-  for (final m in menus) {
-    final kebutuhan = kebutuhanBahan(m, menus);
+  MarginMenu entri(MenuItem m, VarianMenu? v) {
+    final kebutuhan = kebutuhanBahan(m, menus, namaVarian: v?.nama);
     if (kebutuhan.isEmpty) {
-      hasil.add(MarginMenu(menu: m, hpp: 0, status: StatusMargin.tanpaResep));
-      continue;
+      return MarginMenu(menu: m, hpp: 0, status: StatusMargin.tanpaResep, varian: v);
     }
     // Status ditentukan biaya BAHAN: menu yang harga
     // bahannya belum diisi tetap berstatus hargaBahanKosong
     // walau kemasannya sudah diisi (v0.30.0).
-    final bahanHpp = hppBahanMenu(m, menus, ingredients);
-    final hpp = hppMenu(m, menus, ingredients);
-    hasil.add(MarginMenu(menu: m, hpp: hpp, status: bahanHpp > 0 ? StatusMargin.terhitung : StatusMargin.hargaBahanKosong));
+    final bahanHpp = hppBahanMenu(m, menus, ingredients, namaVarian: v?.nama);
+    final hpp = hppMenu(m, menus, ingredients, namaVarian: v?.nama);
+    return MarginMenu(menu: m, hpp: hpp, status: bahanHpp > 0 ? StatusMargin.terhitung : StatusMargin.hargaBahanKosong, varian: v);
+  }
+
+  for (final m in menus) {
+    if (m.bervarian) {
+      for (final v in m.varian) {
+        hasil.add(entri(m, v));
+      }
+    } else {
+      hasil.add(entri(m, null));
+    }
   }
   hasil.sort((a, b) {
     final aHitung = a.status == StatusMargin.terhitung;
@@ -1044,7 +1221,7 @@ List<MarginMenu> hitungMarginMenu({required List<MenuItem> menus, required List<
     if (aHitung && bHitung) return a.persen.compareTo(b.persen);
     if (aHitung) return -1;
     if (bHitung) return 1;
-    return a.menu.name.compareTo(b.menu.name);
+    return a.label.compareTo(b.label);
   });
   return hasil;
 }
@@ -1073,12 +1250,15 @@ int hargaUntukMargin(int hpp, int targetPersen) {
 /// Satu baris hasil simulasi margin: menu + HPP & harga
 /// SESUDAH perubahan persen diterapkan. [persenBaru] null
 /// bila menu belum bisa dihitung (tanpa resep / HPP 0).
+/// [label] = label entri margin asalnya ('Menu' atau
+/// 'Menu · Varian', v0.40.0).
 class SimulasiMenu {
-  const SimulasiMenu({required this.menu, required this.hppBaru, required this.hargaBaru, required this.persenBaru});
+  const SimulasiMenu({required this.menu, required this.hppBaru, required this.hargaBaru, required this.persenBaru, required this.label});
   final MenuItem menu;
   final int hppBaru;
   final int hargaBaru;
   final double? persenBaru;
+  final String label;
 }
 
 /// Hasil simulasi global menu HPP & Margin: harga jual
@@ -1106,7 +1286,9 @@ HasilSimulasi simulasiMargin({
   var tipis = 0;
   for (final m in dasar) {
     final hppBaru = (m.hpp * (100 + persenBahan) / 100).round();
-    final hargaBaru = (m.menu.price * (100 + persenHarga) / 100).round();
+    // Harga dasar entri: harga varian untuk entri varian
+    // (v0.40.0), harga menu untuk entri biasa.
+    final hargaBaru = (m.harga * (100 + persenHarga) / 100).round();
     double? persenBaru;
     if (m.status == StatusMargin.terhitung && hargaBaru > 0) {
       persenBaru = (hargaBaru - hppBaru) / hargaBaru * 100;
@@ -1114,7 +1296,7 @@ HasilSimulasi simulasiMargin({
       terhitung++;
       if (persenBaru < batasTipis) tipis++;
     }
-    perMenu.add(SimulasiMenu(menu: m.menu, hppBaru: hppBaru, hargaBaru: hargaBaru, persenBaru: persenBaru));
+    perMenu.add(SimulasiMenu(menu: m.menu, hppBaru: hppBaru, hargaBaru: hargaBaru, persenBaru: persenBaru, label: m.label));
   }
   return HasilSimulasi(
     perMenu: perMenu,

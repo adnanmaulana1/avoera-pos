@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../data.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import '../ikon.dart';
@@ -116,6 +118,128 @@ class FormSheet extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+String _teksTakaran(double v) => v == v.roundToDouble() ? '${v.round()}' : '$v'.replaceAll('.', ',');
+
+/// Dialog minta takaran bahan (dipakai editor resep menu &
+/// varian): angka desimal koma diterima, null = batal.
+Future<double?> tanyaTakaranResep(BuildContext context, String judul, double awalQty) async {
+  final ctrl = TextEditingController(text: awalQty == 0 ? '' : _teksTakaran(awalQty));
+  final hasil = await showDialog<double>(
+    context: context,
+    builder: (dctx) => AlertDialog(
+      title: Text(judul),
+      content: TextField(
+        controller: ctrl,
+        autofocus: true,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+        decoration: const InputDecoration(hintText: '0'),
+        onSubmitted: (v) => Navigator.of(dctx).pop(double.tryParse(v.replaceAll(',', '.'))),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(dctx).pop(), child: const Text('Batal')),
+        PrimaryButton(label: 'Pakai', onPressed: () => Navigator.of(dctx).pop(double.tryParse(ctrl.text.replaceAll(',', '.')))),
+      ],
+    ),
+  );
+  disposeControllersLater([ctrl]);
+  return hasil;
+}
+
+/// Editor daftar resep BERSAMA (v0.40.0): dipakai editor
+/// menu (resep tingkat menu) dan editor varian (resep
+/// varian) — satu logika, dua pemakai. Daftar [resep]
+/// diubah di tempat; [onBerubah] dipanggil sesudah tiap
+/// perubahan supaya sheet induk menggambar ulang.
+class EditorResepBahan extends StatelessWidget {
+  const EditorResepBahan({super.key, required this.resep, required this.ingredients, required this.onBerubah});
+
+  final List<RecipeLine> resep;
+  final List<Ingredient> ingredients;
+  final VoidCallback onBerubah;
+
+  String _namaBahan(String id) => ingredients.where((i) => i.id == id).map((i) => i.name).firstOrNull ?? '(bahan terhapus)';
+  String _satuanBahan(String id) => ingredients.where((i) => i.id == id).map((i) => i.satuanResep).firstOrNull ?? '';
+
+  Future<void> _tambah(BuildContext context) async {
+    final belum = ingredients.where((i) => !resep.any((r) => r.ingredientId == i.id)).toList();
+    if (belum.isEmpty) return;
+    final dipilih = await showDialog<Ingredient>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: const Text('Pilih Bahan'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final ing in belum)
+                ListTile(
+                  title: Text(ing.name),
+                  subtitle: Text('per ${ing.unit}'),
+                  onTap: () => Navigator.of(dctx).pop(ing),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (dipilih == null || !context.mounted) return;
+    final qty = await tanyaTakaranResep(context, 'Takaran ${dipilih.name} per porsi (${dipilih.satuanResep})', 0);
+    if (qty == null || qty <= 0) return;
+    resep.add(RecipeLine(ingredientId: dipilih.id, qty: qty));
+    onBerubah();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final r in resep)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: Row(
+              children: [
+                Expanded(child: Text(_namaBahan(r.ingredientId), style: AppText.body.copyWith(fontWeight: FontWeight.w600))),
+                InkWell(
+                  onTap: () async {
+                    final q = await tanyaTakaranResep(context, 'Takaran ${_namaBahan(r.ingredientId)} per porsi (${_satuanBahan(r.ingredientId)})', r.qty);
+                    if (q != null && q > 0) {
+                      r.qty = q;
+                      onBerubah();
+                    }
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+                    decoration: BoxDecoration(color: AppColors.track, borderRadius: BorderRadius.circular(AppRadius.sm)),
+                    child: Text('${_teksTakaran(r.qty)} ${_satuanBahan(r.ingredientId)}', style: AppText.small.copyWith(fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Ikon.close, size: 18),
+                  color: AppColors.danger,
+                  tooltip: 'Hapus dari resep',
+                  onPressed: () {
+                    resep.remove(r);
+                    onBerubah();
+                  },
+                ),
+              ],
+            ),
+          ),
+        if (resep.length < ingredients.length)
+          OutlinedButton.icon(
+            onPressed: () => _tambah(context),
+            icon: const Icon(Ikon.add, size: 18),
+            label: const Text('Tambah Bahan'),
+          ),
+      ],
     );
   }
 }

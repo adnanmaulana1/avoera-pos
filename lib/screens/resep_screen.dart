@@ -39,6 +39,40 @@ class _ResepScreenState extends State<ResepScreen> {
           for (final m in widget.menus)
             Builder(
               builder: (_) {
+                // Menu bervarian (v0.40.0): resep & HPP-nya
+                // per varian — baris ini menunjuk ke sana,
+                // bukan menghitung dari resep tingkat menu.
+                if (m.bervarian) {
+                  return AppCard(
+                    margin: const EdgeInsets.only(bottom: AppSpacing.md),
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    onTap: () async {
+                      await widget.onEditMenu(m);
+                      if (mounted) setState(() {});
+                    },
+                    child: Row(
+                      children: [
+                        MenuThumb(menu: m, size: 48),
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(m.name, style: AppText.body.copyWith(fontWeight: FontWeight.w700), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                '${m.varian.length} varian · resep per varian',
+                                style: AppText.caption.copyWith(color: AppColors.muted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Text('Mulai ${rupiah(m.hargaTampil)}', style: AppText.small.copyWith(fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                  );
+                }
                 final hpp = hppMenu(m, widget.menus, widget.ingredients);
                 final margin = m.price - hpp;
                 final persen = m.price > 0 ? (margin / m.price * 100).round() : 0;

@@ -64,16 +64,16 @@ class _MarginTipisScreenState extends State<MarginTipisScreen> {
     Future<void> ekspor() {
       final r = StringBuffer()
         ..writeln('Laporan Margin Tipis — ${widget.branchName}')
-        ..writeln(tipis == null ? 'Belum ada menu yang marginnya bisa dihitung.' : 'Margin paling tipis: ${tipis.menu.name} (${teksPersen(tipis.persen)})')
-        ..writeln('Terhitung: ${terhitung.length} menu · Belum terhitung: ${belum.length} menu');
+        ..writeln(tipis == null ? 'Belum ada menu yang marginnya bisa dihitung.' : 'Margin paling tipis: ${tipis.label} (${teksPersen(tipis.persen)})')
+        ..writeln('Terhitung: ${terhitung.length} baris (menu/varian) · Belum terhitung: ${belum.length} baris');
       return bukaPratinjauLaporan(
         context,
         judul: 'Laporan Margin Tipis',
         ringkasan: r.toString().trim(),
         kepala: const ['Menu', 'Harga Jual', 'HPP', 'Untung/Porsi', 'Margin', 'Terjual'],
         baris: [
-          for (final m in terhitung) [m.menu.name, rupiah(m.menu.price), rupiah(m.hpp), rupiah(m.untung), teksPersen(m.persen), '${terjual[m.menu.name] ?? 0}'],
-          for (final m in belum) [m.menu.name, rupiah(m.menu.price), '-', '-', m.status == StatusMargin.tanpaResep ? 'Belum ada resep' : 'Harga bahan belum diisi', '${terjual[m.menu.name] ?? 0}'],
+          for (final m in terhitung) [m.label, rupiah(m.harga), rupiah(m.hpp), rupiah(m.untung), teksPersen(m.persen), '${terjual[m.menu.name] ?? 0}'],
+          for (final m in belum) [m.label, rupiah(m.harga), '-', '-', m.status == StatusMargin.tanpaResep ? 'Belum ada resep' : 'Harga bahan belum diisi', '${terjual[m.menu.name] ?? 0}'],
         ],
         catatan: 'Margin = (harga jual − HPP) ÷ harga jual. HPP dari resep × harga beli bahan saat ini. Kolom Terjual mengikuti periode terpilih (${_rentang.label}).',
       );
@@ -92,7 +92,7 @@ class _MarginTipisScreenState extends State<MarginTipisScreen> {
             nilai: tipis == null ? '—' : teksPersen(tipis.persen),
             keterangan: tipis == null
                 ? 'Belum ada menu yang bisa dihitung — isi resep & harga beli bahan dulu.'
-                : '${tipis.menu.name} · untung ${rupiah(tipis.untung)}/porsi dari harga ${rupiah(tipis.menu.price)}',
+                : '${tipis.label} · untung ${rupiah(tipis.untung)}/porsi dari harga ${rupiah(tipis.harga)}',
           ),
           const SizedBox(height: AppSpacing.lg),
           PemilihPeriode(onChanged: (r) => setState(() => _rentang = r)),
@@ -116,9 +116,9 @@ class _MarginTipisScreenState extends State<MarginTipisScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(terhitung[i].menu.name, style: AppText.body.copyWith(fontWeight: FontWeight.w700, color: AppColors.ink)),
+                                Text(terhitung[i].label, style: AppText.body.copyWith(fontWeight: FontWeight.w700, color: AppColors.ink)),
                                 Text(
-                                  'Harga ${rupiah(terhitung[i].menu.price)} · HPP ${rupiah(terhitung[i].hpp)} · untung ${rupiah(terhitung[i].untung)}/porsi · terjual ${terjual[terhitung[i].menu.name] ?? 0}',
+                                  'Harga ${rupiah(terhitung[i].harga)} · HPP ${rupiah(terhitung[i].hpp)} · untung ${rupiah(terhitung[i].untung)}/porsi · terjual ${terjual[terhitung[i].menu.name] ?? 0}',
                                   style: AppText.caption.copyWith(color: AppColors.muted),
                                 ),
                               ],
@@ -152,8 +152,8 @@ class _MarginTipisScreenState extends State<MarginTipisScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(belum[i].menu.name, style: AppText.body.copyWith(fontWeight: FontWeight.w700, color: AppColors.ink)),
-                                Text('Harga ${rupiah(belum[i].menu.price)}', style: AppText.caption.copyWith(color: AppColors.muted)),
+                                Text(belum[i].label, style: AppText.body.copyWith(fontWeight: FontWeight.w700, color: AppColors.ink)),
+                                Text('Harga ${rupiah(belum[i].harga)}', style: AppText.caption.copyWith(color: AppColors.muted)),
                               ],
                             ),
                           ),

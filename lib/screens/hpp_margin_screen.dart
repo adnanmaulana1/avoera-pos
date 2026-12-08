@@ -31,6 +31,10 @@ class HppMarginScreen extends StatefulWidget {
     this.onIsiHargaBahan,
     this.onSimpanBiaya,
     this.onUbahHargaOjol,
+    this.onAturResepVarian,
+    this.onUbahHargaVarian,
+    this.onSimpanBiayaVarian,
+    this.onUbahHargaOjolVarian,
   });
 
   final List<MenuItem> menus;
@@ -70,6 +74,15 @@ class HppMarginScreen extends StatefulWidget {
   /// Terapkan harga ojol hasil simulasi ke menu (v0.30.0).
   /// Null = tombol pakai harga ojol tidak tampil.
   final void Function(MenuItem menu, int hargaOjol)? onUbahHargaOjol;
+
+  /// Versi per-VARIAN dari callback di atas (v0.40.0):
+  /// lembar rincian entri varian mengedit varian itu —
+  /// resep, harga, kemasan, dan harga ojolnya. Null =
+  /// lembar varian jatuh ke callback tingkat menu.
+  final void Function(MenuItem menu, VarianMenu varian)? onAturResepVarian;
+  final void Function(MenuItem menu, VarianMenu varian, int hargaBaru)? onUbahHargaVarian;
+  final void Function(MenuItem menu, VarianMenu varian, int kemasanDineIn, int kemasanTakeAway, double persenWaste)? onSimpanBiayaVarian;
+  final void Function(MenuItem menu, VarianMenu varian, int hargaOjol)? onUbahHargaOjolVarian;
 
   @override
   State<HppMarginScreen> createState() => _HppMarginScreenState();
@@ -127,7 +140,6 @@ class _HppMarginScreenState extends State<HppMarginScreen> {
   Widget build(BuildContext context) {
     final semua = hitungMarginMenu(menus: widget.menus, ingredients: widget.ingredients);
     final terhitung = semua.where((m) => m.status == StatusMargin.terhitung).toList();
-    final belum = semua.where((m) => m.status != StatusMargin.terhitung).toList();
     return ListView(
       padding: EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, paddingBawahAman(context)),
       children: [
@@ -148,7 +160,7 @@ class _HppMarginScreenState extends State<HppMarginScreen> {
         if (widget.menus.isEmpty)
           const EmptyState(message: 'Belum ada menu. Tambah menu dulu dari halaman Produk.', icon: Ikon.inventory_2_outlined)
         else if (_tab == 0)
-          _tabRingkasan(terhitung, belum)
+          _tabRingkasan(semua)
         else if (_tab == 1)
           _tabPerMenu(semua)
         else if (_tab == 2)
@@ -160,15 +172,37 @@ class _HppMarginScreenState extends State<HppMarginScreen> {
   }
 
   // ---------- TAB RINGKASAN ----------
-  Widget _tabRingkasan(List<MarginMenu> terhitung, List<MarginMenu> belum) {
+  /// Satu entri PERWAKILAN per menu dari daftar entri margin
+  /// (v0.40.0): untuk agregat tingkat menu (rata-rata, laba
+  /// kotor, matriks) — wakilnya entri berharga hargaTampil
+  /// menu itu (varian termurah; menu biasa entri tunggalnya).
+  List<MarginMenu> _perwakilan(List<MarginMenu> semua) {
+    final hasil = <MarginMenu>[];
+    for (final mn in widget.menus) {
+      final entriMenu = semua.where((e) => e.menu.id == mn.id).toList();
+      if (entriMenu.isEmpty) continue;
+      hasil.add(entriMenu.firstWhere((e) => e.harga == mn.hargaTampil, orElse: () => entriMenu.first));
+    }
+    return hasil;
+  }
+
+  Widget _tabRingkasan(List<MarginMenu> semua) {
+    final terhitung = semua.where((m) => m.status == StatusMargin.terhitung).toList();
+    // Belum terhitung diringkas per menu (satu baris per
+    // menu walau variannya banyak).
+    final belum = <MarginMenu>[];
+    for (final e in semua.where((m) => m.status != StatusMargin.terhitung)) {
+      if (!belum.any((x) => x.menu.id == e.menu.id)) belum.add(e);
+    }
+    final wakil = _perwakilan(terhitung);
     final terjual = _terjual;
-    final rataRata = terhitung.isEmpty ? 0.0 : terhitung.fold<double>(0, (a, m) => a + m.persen) / terhitung.length;
-    final jumlahTipis = terhitung.where((m) => _kelas(m.persen) == KelasMargin.tipis).length;
+    final rataRata = wakil.isEmpty ? 0.0 : wakil.fold<double>(0, (a, m) => a + m.persen) / wakil.length;
+    final jumlahTipis = wakil.where((m) => _kelas(m.persen) == KelasMargin.tipis).length;
     var omzet = 0;
     var hppTotal = 0;
-    for (final m in terhitung) {
+    for (final m in wakil) {
       final q = terjual[m.menu.name] ?? 0;
-      omzet += q * m.menu.price;
+      omzet += q * m.harga;
       hppTotal += q * m.hpp;
     }
     final laba = omzet - hppTotal;
@@ -181,7 +215,7 @@ class _HppMarginScreenState extends State<HppMarginScreen> {
             children: [
               Expanded(child: _kolomStat('Rata-rata margin', terhitung.isEmpty ? '—' : teksPersen(rataRata))),
               _pemisahStat(),
-              Expanded(child: _kolomStat('Menu terhitung', '${terhitung.length} dari ${widget.menus.length}')),
+              Expanded(child: _kolomStat('Menu terhitung', '${wakil.length} dari ${widget.menus.length}')),
               _pemisahStat(),
               Expanded(child: _kolomStat('Margin tipis', '$jumlahTipis menu')),
             ],
@@ -218,12 +252,12 @@ class _HppMarginScreenState extends State<HppMarginScreen> {
               ],
             ),
           ),
-        if (terhitung.length >= 2 && omzet > 0) ...[
+        if (wakil.length >= 2 && omzet > 0) ...[
           const SizedBox(height: AppSpacing.xl),
           const JudulSeksi(ikon: Ikon.sell_outlined, teks: 'Matriks Menu Engineering'),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Menu dikelompokkan dari margin & jumlah terjualnya. Laris = terjual di atas rata-rata (${teksStok(terhitung.fold<double>(0, (a, m) => a + (terjual[m.menu.name] ?? 0)) / terhitung.length)} porsi), margin tebal = di atas rata-rata margin (${teksPersen(rataRata)}).',
+            'Menu dikelompokkan dari margin & jumlah terjualnya. Laris = terjual di atas rata-rata (${teksStok(wakil.fold<double>(0, (a, m) => a + (terjual[m.menu.name] ?? 0)) / wakil.length)} porsi), margin tebal = di atas rata-rata margin (${teksPersen(rataRata)}).',
             style: AppText.caption.copyWith(color: AppColors.muted),
           ),
           const SizedBox(height: AppSpacing.md),
@@ -231,13 +265,13 @@ class _HppMarginScreenState extends State<HppMarginScreen> {
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.xs),
             child: Column(
               children: [
-                _grupEngineering('Andalan', 'Laris & margin tebal — pertahankan, jadikan andalan promosi', terhitung.where((m) => _larisEng(m, terjual, terhitung) && m.persen >= rataRata).toList(), terjual),
+                _grupEngineering('Andalan', 'Laris & margin tebal — pertahankan, jadikan andalan promosi', wakil.where((m) => _larisEng(m, terjual, wakil) && m.persen >= rataRata).toList(), terjual),
                 const GarisTipis(),
-                _grupEngineering('Laris Manis', 'Laris tapi margin tipis — naikkan harga pelan-pelan atau tekan HPP', terhitung.where((m) => _larisEng(m, terjual, terhitung) && m.persen < rataRata).toList(), terjual),
+                _grupEngineering('Laris Manis', 'Laris tapi margin tipis — naikkan harga pelan-pelan atau tekan HPP', wakil.where((m) => _larisEng(m, terjual, wakil) && m.persen < rataRata).toList(), terjual),
                 const GarisTipis(),
-                _grupEngineering('Potensial', 'Margin tebal tapi kurang laris — dorong promosi & penempatan', terhitung.where((m) => !_larisEng(m, terjual, terhitung) && m.persen >= rataRata).toList(), terjual),
+                _grupEngineering('Potensial', 'Margin tebal tapi kurang laris — dorong promosi & penempatan', wakil.where((m) => !_larisEng(m, terjual, wakil) && m.persen >= rataRata).toList(), terjual),
                 const GarisTipis(),
-                _grupEngineering('Evaluasi', 'Kurang laris & margin tipis — pertimbangkan ganti resep, naikkan harga, atau hapus', terhitung.where((m) => !_larisEng(m, terjual, terhitung) && m.persen < rataRata).toList(), terjual),
+                _grupEngineering('Evaluasi', 'Kurang laris & margin tipis — pertimbangkan ganti resep, naikkan harga, atau hapus', wakil.where((m) => !_larisEng(m, terjual, wakil) && m.persen < rataRata).toList(), terjual),
               ],
             ),
           ),
@@ -270,13 +304,24 @@ class _HppMarginScreenState extends State<HppMarginScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(belum[i].menu.name, style: AppText.body.copyWith(fontWeight: FontWeight.w700, color: AppColors.ink)),
-                              Text('Harga ${rupiah(belum[i].menu.price)}', style: AppText.caption.copyWith(color: AppColors.muted)),
+                              Text(
+                                belum[i].menu.bervarian ? 'Mulai ${rupiah(belum[i].menu.hargaTampil)}' : 'Harga ${rupiah(belum[i].menu.price)}',
+                                style: AppText.caption.copyWith(color: AppColors.muted),
+                              ),
                             ],
                           ),
                         ),
-                        if (belum[i].status == StatusMargin.tanpaResep && widget.onAturResep != null)
+                        if (belum[i].status == StatusMargin.tanpaResep && (widget.onAturResep != null || widget.onAturResepVarian != null))
                           TextButton(
-                            onPressed: () => widget.onAturResep!(belum[i].menu),
+                            onPressed: () {
+                              final e = belum[i];
+                              final v = e.varian;
+                              if (v != null && widget.onAturResepVarian != null) {
+                                widget.onAturResepVarian!(e.menu, v);
+                              } else if (widget.onAturResep != null) {
+                                widget.onAturResep!(e.menu);
+                              }
+                            },
                             child: const Text('Atur Resep'),
                           )
                         else
@@ -389,7 +434,7 @@ class _HppMarginScreenState extends State<HppMarginScreen> {
       children: [
         SizedBox(
           width: 104,
-          child: Text(m.menu.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.small.copyWith(color: AppColors.ink)),
+          child: Text(m.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.small.copyWith(color: AppColors.ink)),
         ),
         const SizedBox(width: AppSpacing.sm),
         Expanded(
@@ -431,7 +476,7 @@ class _HppMarginScreenState extends State<HppMarginScreen> {
           return a.menu.name.compareTo(b.menu.name);
         });
       case 'nama':
-        daftar.sort((a, b) => a.menu.name.compareTo(b.menu.name));
+        daftar.sort((a, b) => a.label.compareTo(b.label));
       case 'laris':
         daftar.sort((a, b) => (terjual[b.menu.name] ?? 0).compareTo(terjual[a.menu.name] ?? 0));
     }
@@ -477,11 +522,11 @@ class _HppMarginScreenState extends State<HppMarginScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(daftar[i].menu.name, style: AppText.body.copyWith(fontWeight: FontWeight.w700, color: AppColors.ink)),
+                              Text(daftar[i].label, style: AppText.body.copyWith(fontWeight: FontWeight.w700, color: AppColors.ink)),
                               Text(
                                 daftar[i].status == StatusMargin.terhitung
-                                    ? 'Harga ${rupiah(daftar[i].menu.price)} · HPP ${rupiah(daftar[i].hpp)} · untung ${rupiah(daftar[i].untung)} · terjual ${terjual[daftar[i].menu.name] ?? 0}'
-                                    : 'Harga ${rupiah(daftar[i].menu.price)} · terjual ${terjual[daftar[i].menu.name] ?? 0}',
+                                    ? 'Harga ${rupiah(daftar[i].harga)} · HPP ${rupiah(daftar[i].hpp)} · untung ${rupiah(daftar[i].untung)} · terjual ${terjual[daftar[i].menu.name] ?? 0}'
+                                    : 'Harga ${rupiah(daftar[i].harga)} · terjual ${terjual[daftar[i].menu.name] ?? 0}',
                                 style: AppText.caption.copyWith(color: AppColors.muted),
                               ),
                             ],
@@ -524,6 +569,10 @@ class _HppMarginScreenState extends State<HppMarginScreen> {
       onIsiHargaBahan: widget.onIsiHargaBahan,
       onSimpanBiaya: widget.onSimpanBiaya,
       onUbahHargaOjol: widget.onUbahHargaOjol,
+      onAturResepVarian: widget.onAturResepVarian,
+      onUbahHargaVarian: widget.onUbahHargaVarian,
+      onSimpanBiayaVarian: widget.onSimpanBiayaVarian,
+      onUbahHargaOjolVarian: widget.onUbahHargaOjolVarian,
     );
   }
 
@@ -593,7 +642,7 @@ class _HppMarginScreenState extends State<HppMarginScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(hasil.perMenu[i].menu.name, style: AppText.body.copyWith(fontWeight: FontWeight.w700, color: AppColors.ink)),
+                            Text(hasil.perMenu[i].label, style: AppText.body.copyWith(fontWeight: FontWeight.w700, color: AppColors.ink)),
                             Text(
                               'Harga ${rupiah(hasil.perMenu[i].hargaBaru)} · HPP ${rupiah(hasil.perMenu[i].hppBaru)}',
                               style: AppText.caption.copyWith(color: AppColors.muted),
@@ -722,14 +771,23 @@ void showDetailMarginSheet(
   void Function(Ingredient bahan, int hargaBaru)? onIsiHargaBahan,
   void Function(MenuItem menu, int kemasanDineIn, int kemasanTakeAway, double persenWaste)? onSimpanBiaya,
   void Function(MenuItem menu, int hargaOjol)? onUbahHargaOjol,
+  void Function(MenuItem menu, VarianMenu varian)? onAturResepVarian,
+  void Function(MenuItem menu, VarianMenu varian, int hargaBaru)? onUbahHargaVarian,
+  void Function(MenuItem menu, VarianMenu varian, int kemasanDineIn, int kemasanTakeAway, double persenWaste)? onSimpanBiayaVarian,
+  void Function(MenuItem menu, VarianMenu varian, int hargaOjol)? onUbahHargaOjolVarian,
 }) {
   final menu = margin.menu;
-  final hargaCtrl = TextEditingController(text: ThousandsFormatter.format(menu.price));
+  // Entri varian (v0.40.0): SEMUA angka & simpan di lembar
+  // ini milik VARIAN itu — harga, resep, kemasan, waste,
+  // harga ojol — bukan tingkat menu.
+  final varian = margin.varian;
+  final isVarian = varian != null;
+  final hargaCtrl = TextEditingController(text: ThousandsFormatter.format(margin.harga));
   // Kemasan & penyusutan (v0.30.0) + simulasi ojol: pengendali
   // hidup selama lembar, dibuang saat lembar ditutup.
-  final kemasanDICtrl = TextEditingController(text: menu.biayaKemasanDineIn == 0 ? '' : ThousandsFormatter.format(menu.biayaKemasanDineIn));
-  final kemasanTACtrl = TextEditingController(text: menu.biayaKemasanTakeAway == 0 ? '' : ThousandsFormatter.format(menu.biayaKemasanTakeAway));
-  final wasteCtrl = TextEditingController(text: menu.persenWaste == 0 ? '' : teksStok(menu.persenWaste));
+  final kemasanDICtrl = TextEditingController(text: (varian?.biayaKemasanDineIn ?? menu.biayaKemasanDineIn) == 0 ? '' : ThousandsFormatter.format(varian?.biayaKemasanDineIn ?? menu.biayaKemasanDineIn));
+  final kemasanTACtrl = TextEditingController(text: (varian?.biayaKemasanTakeAway ?? menu.biayaKemasanTakeAway) == 0 ? '' : ThousandsFormatter.format(varian?.biayaKemasanTakeAway ?? menu.biayaKemasanTakeAway));
+  final wasteCtrl = TextEditingController(text: (varian?.persenWaste ?? menu.persenWaste) == 0 ? '' : teksStok(varian?.persenWaste ?? menu.persenWaste));
   final komisiCtrl = TextEditingController(text: '20');
   final feeOjolCtrl = TextEditingController(text: '1.000');
   var simOjol = false;
@@ -742,14 +800,25 @@ void showDetailMarginSheet(
         // dibangun lagi (v0.28.2): sesudah harga bahan diisi
         // dari lembar ini juga, HPP & margin langsung terbaca
         // tanpa menutup lembar.
-        final marginNow = hitungMarginMenu(menus: menus, ingredients: ingredients).firstWhere((m) => m.menu.id == menu.id, orElse: () => margin);
+        final marginNow = hitungMarginMenu(menus: menus, ingredients: ingredients).firstWhere((m) => m.menu.id == menu.id && m.varian?.id == varian?.id, orElse: () => margin);
         final terhitungNow = marginNow.status == StatusMargin.terhitung;
-        final kebutuhanNow = kebutuhanBahan(menu, menus, ingredients: ingredients);
+        final kebutuhanNow = kebutuhanBahan(menu, menus, ingredients: ingredients, namaVarian: varian?.nama);
         final bahanByIdNow = {for (final b in ingredients) b.id: b};
-        final hargaBaru = int.tryParse(hargaCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? menu.price;
+        final hargaBaru = int.tryParse(hargaCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? marginNow.harga;
         final persenBaru = (terhitungNow && hargaBaru > 0) ? (hargaBaru - marginNow.hpp) / hargaBaru * 100 : null;
         final saran = hargaUntukMargin(marginNow.hpp, targetMargin);
-        final rincianNow = rincianHppMenu(menu, menus, ingredients);
+        final rincianNow = rincianHppMenu(menu, menus, ingredients, namaVarian: varian?.nama);
+        // Buka editor resep yang BENAR: resep varian untuk
+        // entri varian, resep menu untuk entri biasa.
+        void bukaEditorResep() {
+          Navigator.of(ctx).pop();
+          final v = varian;
+          if (v != null && onAturResepVarian != null) {
+            onAturResepVarian(menu, v);
+          } else if (onAturResep != null) {
+            onAturResep(menu);
+          }
+        }
         // Simulasi ojol (v0.30.0): dari harga coba di atas —
         // diterima bersih sesudah komisi & biaya tetap, margin
         // bersihnya, dan harga saran agar margin target aman.
@@ -769,18 +838,18 @@ void showDetailMarginSheet(
           return '${teksStok(q)} ${b.satuanResep} × ${rupiah(b.costPerUnit)}/${b.unit}';
         }
         return FormSheet(
-          title: menu.name,
+          title: margin.label,
           showClose: true,
           saveLabel: 'Simpan Harga',
           onSave: () async {
-            if (terhitungNow && hargaBaru > 0 && hargaBaru != menu.price) {
+            if (terhitungNow && hargaBaru > 0 && hargaBaru != marginNow.harga) {
               // Konfirmasi dulu (v0.30.0): harga jual beneran
               // berubah — cegah ketuk tidak sengaja.
               final yakin = await showDialog<bool>(
                 context: ctx,
                 builder: (dctx) => AlertDialog(
                   title: const Text('Simpan Harga Baru?'),
-                  content: Text('Ubah harga jual ${menu.name} dari ${rupiah(menu.price)} menjadi ${rupiah(hargaBaru)}?'),
+                  content: Text('Ubah harga jual ${marginNow.label} dari ${rupiah(marginNow.harga)} menjadi ${rupiah(hargaBaru)}?'),
                   actions: [
                     TextButton(onPressed: () => Navigator.of(dctx).pop(false), child: const Text('Batal')),
                     FilledButton(onPressed: () => Navigator.of(dctx).pop(true), child: const Text('Ubah Harga')),
@@ -788,12 +857,17 @@ void showDetailMarginSheet(
                 ),
               );
               if (yakin != true) return;
-              onUbahHarga(menu, hargaBaru);
+              final v = varian;
+              if (v != null && onUbahHargaVarian != null) {
+                onUbahHargaVarian(menu, v, hargaBaru);
+              } else {
+                onUbahHarga(menu, hargaBaru);
+              }
             }
             if (ctx.mounted) Navigator.of(ctx).pop();
           },
           children: [
-            BarisNilai(label: 'Harga jual sekarang', nilai: rupiah(menu.price)),
+            BarisNilai(label: 'Harga jual sekarang', nilai: rupiah(marginNow.harga)),
             BarisNilai(label: 'HPP per porsi', nilai: terhitungNow ? rupiah(marginNow.hpp) : '—'),
             BarisNilai(
               label: 'Untung per porsi',
@@ -811,15 +885,12 @@ void showDetailMarginSheet(
                     : 'Resepnya ada, tapi ada harga beli bahan yang belum diisi. Isi langsung di bawah ini — HPP langsung terhitung, tidak perlu ke Stok Bahan.',
                 style: AppText.body.copyWith(color: AppColors.muted),
               ),
-              if (marginNow.status == StatusMargin.tanpaResep && onAturResep != null) ...[
+              if (marginNow.status == StatusMargin.tanpaResep && (onAturResep != null || (isVarian && onAturResepVarian != null))) ...[
                 const SizedBox(height: AppSpacing.lg),
                 PrimaryButton(
                   label: 'Atur Resep',
                   icon: Ikon.restaurant_menu_outlined,
-                  onPressed: () {
-                    Navigator.of(ctx).pop();
-                    onAturResep(menu);
-                  },
+                  onPressed: bukaEditorResep,
                 ),
               ],
               if (marginNow.status == StatusMargin.hargaBahanKosong) ...[
@@ -843,14 +914,11 @@ void showDetailMarginSheet(
                           ),
                       ],
                     ),
-                if (onAturResep != null)
+                if (onAturResep != null || (isVarian && onAturResepVarian != null))
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton(
-                      onPressed: () {
-                        Navigator.of(ctx).pop();
-                        onAturResep(menu);
-                      },
+                      onPressed: bukaEditorResep,
                       child: const Text('Ubah Resep'),
                     ),
                   ),
@@ -865,26 +933,23 @@ void showDetailMarginSheet(
                 ),
               if (rincianNow.susut > 0 || rincianNow.kemasanUtama > 0) ...[
                 BarisNilai(label: 'Subtotal bahan', nilai: rupiah(rincianNow.bahan)),
-                if (rincianNow.susut > 0) BarisNilai(label: 'Penyusutan bahan (${teksStok(menu.persenWaste)}%)', nilai: rupiah(rincianNow.susut)),
+                if (rincianNow.susut > 0) BarisNilai(label: 'Penyusutan bahan (${teksStok(varian?.persenWaste ?? menu.persenWaste)}%)', nilai: rupiah(rincianNow.susut)),
                 if (rincianNow.kemasanDineIn > 0) BarisNilai(label: 'Kemasan dine-in', nilai: rupiah(rincianNow.kemasanDineIn)),
                 if (rincianNow.kemasanTakeAway > 0) BarisNilai(label: 'Kemasan take-away', nilai: rupiah(rincianNow.kemasanTakeAway)),
                 if (rincianNow.kemasanTakeAway > 0 && rincianNow.kemasanDineIn > 0)
                   Text('HPP per porsi di atas memakai kemasan take-away. Dengan dine-in, HPP-nya ${rupiah(rincianNow.hppDineIn)}.', style: AppText.caption.copyWith(color: AppColors.muted)),
               ],
-              if (menu.bundle.isNotEmpty)
+              if (!isVarian && menu.bundle.isNotEmpty)
                 Text('Menu paket: HPP dihitung dari bahan komponen-komponennya.', style: AppText.caption.copyWith(color: AppColors.muted)),
-              if (onAturResep != null)
+              if (onAturResep != null || (isVarian && onAturResepVarian != null))
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
-                    onPressed: () {
-                      Navigator.of(ctx).pop();
-                      onAturResep(menu);
-                    },
+                    onPressed: bukaEditorResep,
                     child: const Text('Ubah Resep'),
                   ),
                 ),
-              if (onSimpanBiaya != null) ...[
+              if (onSimpanBiaya != null || (isVarian && onSimpanBiayaVarian != null)) ...[
                 const SizedBox(height: AppSpacing.lg),
                 const FormLabel('Kemasan & penyusutan per porsi'),
                 Row(
@@ -952,7 +1017,12 @@ void showDetailMarginSheet(
                         final di = int.tryParse(kemasanDICtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
                         final ta = int.tryParse(kemasanTACtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
                         final w = double.tryParse(wasteCtrl.text.trim().replaceAll(',', '.')) ?? 0;
-                        onSimpanBiaya(menu, di, ta, w.clamp(0, 100).toDouble());
+                        final v = varian;
+                        if (v != null && onSimpanBiayaVarian != null) {
+                          onSimpanBiayaVarian(menu, v, di, ta, w.clamp(0, 100).toDouble());
+                        } else if (onSimpanBiaya != null) {
+                          onSimpanBiaya(menu, di, ta, w.clamp(0, 100).toDouble());
+                        }
                         setSheet(() {});
                       },
                       child: const Text('Simpan Kemasan'),
@@ -976,7 +1046,7 @@ void showDetailMarginSheet(
                   ),
                   TextButton(
                     onPressed: () {
-                      hargaCtrl.text = ThousandsFormatter.format(menu.price);
+                      hargaCtrl.text = ThousandsFormatter.format(marginNow.harga);
                       setSheet(() {});
                     },
                     child: const Text('Reset'),
@@ -1074,17 +1144,23 @@ void showDetailMarginSheet(
                       Expanded(
                         child: Text('Harga ojol saran agar margin $targetMargin% aman: ${rupiah(saranOjol)}', style: AppText.small.copyWith(color: AppColors.muted)),
                       ),
-                      if (onUbahHargaOjol != null)
+                      if (onUbahHargaOjol != null || (isVarian && onUbahHargaOjolVarian != null))
                         TextButton(
                           onPressed: () {
-                            onUbahHargaOjol(menu, saranOjol);
+                            final v = varian;
+                            if (v != null && onUbahHargaOjolVarian != null) {
+                              onUbahHargaOjolVarian(menu, v, saranOjol);
+                            } else if (onUbahHargaOjol != null) {
+                              onUbahHargaOjol(menu, saranOjol);
+                            }
                             setSheet(() {});
                           },
                           child: const Text('Pakai Harga Ojol'),
                         ),
                     ],
                   ),
-                if (menu.priceOjol > 0) Text('Harga ojol tersimpan sekarang: ${rupiah(menu.priceOjol)}', style: AppText.caption.copyWith(color: AppColors.muted)),
+                if ((varian?.hargaOjol ?? menu.priceOjol) > 0)
+                  Text('Harga ojol tersimpan sekarang: ${rupiah(varian?.hargaOjol ?? menu.priceOjol)}', style: AppText.caption.copyWith(color: AppColors.muted)),
                 const SizedBox(height: AppSpacing.sm),
               ],
               Text('Tombol Simpan Harga di bawah mengganti harga jual menu ini beneran.', style: AppText.caption.copyWith(color: AppColors.muted)),

@@ -507,9 +507,17 @@ class _ProdukScreenState extends State<ProdukScreen> {
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                Text(rupiah(m.price), style: AppText.body.copyWith(fontWeight: FontWeight.w800, color: AppColors.accentDark)),
+                                // Menu bervarian (v0.40.0): harga
+                                // termurah + awalan 'Mulai'.
+                                Text(
+                                  m.bervarian ? 'Mulai ${rupiah(m.hargaTampil)}' : rupiah(m.price),
+                                  style: AppText.body.copyWith(fontWeight: FontWeight.w800, color: AppColors.accentDark),
+                                ),
                                 if (_tampilOjol)
-                                  Text('Ojol ${rupiah(m.hargaOjolEfektif)}', style: AppText.caption.copyWith(color: AppColors.muted)),
+                                  Text(
+                                    m.bervarian ? 'Ojol mulai ${rupiah(m.hargaOjolTampil)}' : 'Ojol ${rupiah(m.hargaOjolEfektif)}',
+                                    style: AppText.caption.copyWith(color: AppColors.muted),
+                                  ),
                               ],
                             ),
                           ],
