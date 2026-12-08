@@ -15,11 +15,9 @@ class LaporanScreen extends StatelessWidget {
     super.key,
     required this.transactions,
     required this.branchId,
-    required this.tables,
     required this.onOpenRiwayat,
     required this.onOpenBulanan,
     required this.onOpenPajak,
-    required this.onOpenPiutang,
     this.onOpenLabaRugi,
     this.onOpenNeraca,
     this.onOpenArusKas,
@@ -35,11 +33,9 @@ class LaporanScreen extends StatelessWidget {
 
   final List<TxRecord> transactions;
   final String branchId;
-  final List<CafeTable> tables;
   final VoidCallback onOpenRiwayat;
   final VoidCallback onOpenBulanan;
   final VoidCallback onOpenPajak;
-  final VoidCallback onOpenPiutang;
 
   /// Opsional supaya konstruksi lama (tes) tetap sah.
   final VoidCallback? onOpenLabaRugi;
@@ -62,7 +58,6 @@ class LaporanScreen extends StatelessWidget {
     final todayTx = tx.where((t) => t.status == 'Lunas' && t.at.year == now.year && t.at.month == now.month && t.at.day == now.day).toList();
     final omzet = todayTx.fold(0, (a, t) => a + t.total);
     final rata = todayTx.isEmpty ? 0 : (omzet / todayTx.length).round();
-    final mejaTerisi = tables.where((t) => t.status != TableStatus.kosong).length;
 
     // Kelompok BERBOBOT (update identitas v0.12.0): ubin ikon
     // tidak lagi seragam — laporan uang memakai ubin aksen
@@ -73,7 +68,6 @@ class LaporanScreen extends StatelessWidget {
         (Ikon.receipt_long_outlined, 'Laporan Transaksi', 'Semua pembayaran tercatat, bisa disaring per periode.', onOpenRiwayat),
         (Ikon.calendar_month_outlined, 'Laporan Bulanan', 'Total penjualan 6 bulan terakhir + hari terbaik.', onOpenBulanan),
         (Ikon.account_balance_outlined, 'Laporan Pajak', 'Pajak & biaya layanan yang terkumpul per bulan.', onOpenPajak),
-        (Ikon.person_outline, 'Laporan Piutang', 'Tagihan meja yang belum dibayar.', onOpenPiutang),
         (Ikon.trending_up_outlined, 'Laporan Laba Rugi', 'Pendapatan, HPP, biaya operasional & laba bersih per periode.', onOpenLabaRugi),
         (Ikon.scale_outlined, 'Neraca', 'Posisi aset, utang & modal usaha pada tanggal tertentu.', onOpenNeraca),
         (Ikon.payments_outlined, 'Arus Kas', 'Uang masuk & keluar per periode + saldo awal-akhir.', onOpenArusKas),
@@ -110,7 +104,6 @@ class LaporanScreen extends StatelessWidget {
                 _Stat(icon: Ikon.payments_outlined, value: rupiah(omzet), label: 'Omzet Hari Ini'),
                 _Stat(icon: Ikon.receipt_outlined, value: '${todayTx.length}', label: 'Transaksi Hari Ini'),
                 _Stat(icon: Ikon.calculate_outlined, value: rupiah(rata), label: 'Rata-rata / Transaksi'),
-                _Stat(icon: Ikon.table_restaurant_outlined, value: '$mejaTerisi dari ${tables.length}', label: 'Meja Terisi Sekarang'),
               ],
             );
           },

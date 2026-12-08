@@ -162,11 +162,9 @@ void main() {
       await tester.pumpWidget(bungkusHalaman(LaporanScreen(
         transactions: const [],
         branchId: 'utama',
-        tables: const [],
         onOpenRiwayat: () {},
         onOpenBulanan: () {},
         onOpenPajak: () {},
-        onOpenPiutang: () {},
         onOpenLabaRugi: () {},
         onOpenNeraca: () {},
         onOpenArusKas: () {},
@@ -200,7 +198,7 @@ void main() {
       );
     }
 
-    PembayaranScreen layarBayar({String jenisAwal = 'Dine-in', String labelMeja = ''}) => PembayaranScreen(
+    PembayaranScreen layarBayar({String jenisAwal = 'Dine-in'}) => PembayaranScreen(
           subtotal: 50000,
           service: 0,
           tax: 0,
@@ -208,7 +206,6 @@ void main() {
           servicePercent: 0,
           taxPercent: 0,
           jenisAwal: jenisAwal,
-          labelMeja: labelMeja,
           items: const [BarisBayar(nama: 'Alpukat Kocok', qty: 1, total: 50000)],
         );
 
@@ -235,23 +232,6 @@ void main() {
       expect(find.text('HASIL metode=Tunai tamu=2 jenis=Dine-in'), findsOneWidget);
     });
 
-    testWidgets('pesanan meja: jenis terkunci Dine-in + label meja tampil', (tester) async {
-      await tester.pumpWidget(hostBayar(layarBayar(jenisAwal: 'Dine-in', labelMeja: 'Meja 3')));
-      await tester.tap(find.text('Buka Bayar'));
-      await tester.pumpAndSettle();
-      expect(find.text('Dine-in · Meja 3'), findsOneWidget);
-      expect(find.text('Bungkus'), findsNothing);
-      await tester.scrollUntilVisible(find.text('Uang pas'), 150, scrollable: find.byType(Scrollable).first);
-      // Seret sedikit lagi: ubin bisa berhenti tepat di balik
-      // bar bawah yang menempel.
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, -160));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Uang pas'));
-      await tester.pump();
-      await tester.tap(find.text('Proses Bayar'));
-      await tester.pumpAndSettle();
-      expect(find.text('HASIL metode=Tunai tamu=0 jenis=Dine-in'), findsOneWidget);
-    });
   });
 
   group('Sesi Kasir', () {

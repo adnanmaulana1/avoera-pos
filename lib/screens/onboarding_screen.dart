@@ -19,7 +19,7 @@ String hashPin(String pin) => sha256.convert(utf8.encode('avoera:$pin')).toStrin
 /// Alur pembuka untuk pemasangan pertama (permintaan Adnan
 /// 2026-11-14): 3 halaman perkenalan bergambar SVG beranimasi,
 /// lalu wizard cabang pertama — nama usaha, nama cabang, PIN
-/// kasir, dan mode meja. Sesudah selesai aplikasi tidak
+/// kasir, dan mode operasional. Sesudah selesai aplikasi tidak
 /// menampilkannya lagi (penanda onboarded di pengaturan).
 class OnboardingFlow extends StatefulWidget {
   const OnboardingFlow({super.key, required this.initial, required this.onDone, this.sebelumSelesai, this.muatInfoAwan});
@@ -55,7 +55,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> with SingleTickerProvid
   final _cabangCtrl = TextEditingController();
   final _pinCtrl = TextEditingController();
   final _pin2Ctrl = TextEditingController();
-  bool _tables = true;
   bool _kitchen = true;
   bool _pinTerlihat = false;
   bool _pin2Terlihat = false;
@@ -135,7 +134,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> with SingleTickerProvid
   }
 
   static const _pages = <(String, String, String)>[
-    ('assets/svg/onboarding_1.svg', 'Kasir Cepat untuk Cafe & Resto', 'Catat pesanan, pilih meja, terima tunai & QRIS. Semua tercatat rapi dan tersimpan di perangkat.'),
+    ('assets/svg/onboarding_1.svg', 'Kasir Cepat untuk Cafe & Resto', 'Catat pesanan, terima tunai & QRIS. Semua tercatat rapi dan tersimpan di perangkat.'),
     ('assets/svg/onboarding_2.svg', 'Penjualan Terpantau Tiap Hari', 'Beranda menampilkan penjualan asli hari ini, grafik mingguan & bulanan, sampai laporan pajak yang terkumpul.'),
     ('assets/svg/onboarding_3.svg', 'Siap Multi-Cabang', 'Mulai dari satu cabang, tambah cabang kapan saja. Data tersimpan di perangkat dan siap disinkronkan saat online.'),
   ];
@@ -147,7 +146,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> with SingleTickerProvid
     _float = AnimationController(vsync: this, duration: const Duration(seconds: 3))..repeat(reverse: true);
     _usahaCtrl.text = widget.initial.businessName;
     _cabangCtrl.text = widget.initial.activeBranch.name;
-    _tables = widget.initial.tablesEnabled;
     _kitchen = widget.initial.kitchenEnabled;
     _cabangDipilih = widget.initial.activeBranchId;
   }
@@ -254,7 +252,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> with SingleTickerProvid
       s.branches = [Branch(id: s.activeBranchId, name: cabang)];
     }
     s.pinHash = hashPin(pin);
-    s.tablesEnabled = _tables;
     s.kitchenEnabled = _kitchen;
     s.onboarded = true;
     widget.onDone(s);
@@ -336,7 +333,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> with SingleTickerProvid
     }
     if (info.namaUsaha.isNotEmpty) s.businessName = info.namaUsaha;
     s.pinHash = info.pinHash.isNotEmpty ? info.pinHash : hashPin(pin);
-    s.tablesEnabled = _tables;
     s.kitchenEnabled = _kitchen;
     s.onboarded = true;
     widget.onDone(s);
@@ -736,15 +732,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> with SingleTickerProvid
                     type: MaterialType.transparency,
                     child: Column(
                       children: [
-                        SwitchListTile(
-                          secondary: _ikonSamping(Ikon.table_restaurant_outlined),
-                          title: Text('Memakai meja', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
-                          subtitle: Text('Matikan bila kedai tanpa meja (hanya pesan & bayar).', style: AppText.small.copyWith(color: AppColors.muted)),
-                          value: _tables,
-                          activeTrackColor: AppColors.accent,
-                          onChanged: (v) => setState(() => _tables = v),
-                        ),
-                        const Divider(height: 1),
                         SwitchListTile(
                           secondary: _ikonSamping(Ikon.soup_kitchen_outlined),
                           title: Text('Memakai layar dapur', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),

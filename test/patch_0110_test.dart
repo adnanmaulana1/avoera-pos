@@ -440,11 +440,9 @@ void main() {
       await tester.pumpWidget(bungkusHalaman(LaporanScreen(
         transactions: const [],
         branchId: 'utama',
-        tables: const [],
         onOpenRiwayat: () {},
         onOpenBulanan: () {},
         onOpenPajak: () {},
-        onOpenPiutang: () {},
         onOpenLabaRugi: () {},
         onOpenNeraca: () => neracaDibuka = true,
         onOpenArusKas: () {},
@@ -457,6 +455,11 @@ void main() {
       await tester.pump();
       expect(find.text('Segera'), findsNothing);
       await tester.scrollUntilVisible(find.text('Neraca'), 200, scrollable: find.byType(Scrollable).first);
+      // Pastikan barisnya terlihat PENUH sebelum diketuk —
+      // sejak statistik meja hilang (v0.38.0) tinggi daftar
+      // berubah dan baris bisa berhenti tepat di bawah lipatan.
+      await tester.ensureVisible(find.text('Neraca'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Neraca'));
       await tester.pump();
       expect(neracaDibuka, isTrue);
@@ -470,18 +473,14 @@ void main() {
       await tester.pumpWidget(bungkusHalaman(KasirScreen(
         cart: [CartItem(menu: _menu(), variant: 'Reguler', qty: 2, unitPrice: 15000)],
         menus: [_menu()],
-        selectedTable: null,
-        tables: const [],
         servicePercent: 0,
         taxPercent: 0,
-        tablesEnabled: false,
         kitchenEnabled: false,
-        onSelectTable: (_) {},
         onAdd: (_, _, _, _) {},
         onInc: (_) {},
         onDec: (_) {},
         onRemove: (_) {},
-        onCheckout: (m, t, o, p, {int? tamu, String? namaPelanggan, List<BagianBayar>? bagian}) {
+        onCheckout: (m, o, p, {int? tamu, String? namaPelanggan, List<BagianBayar>? bagian}) {
           metodeCheckout = m;
           promoCheckout = p;
         },

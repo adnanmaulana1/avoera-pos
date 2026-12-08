@@ -20,7 +20,6 @@ import 'screens/riwayat_screen.dart';
 import 'screens/notifikasi_screen.dart';
 import 'screens/laporan_detail_screens.dart';
 import 'screens/onboarding_screen.dart';
-import 'screens/meja_screen.dart';
 import 'screens/dapur_screen.dart';
 import 'screens/laporan_screen.dart';
 import 'screens/stok_screen.dart';
@@ -28,7 +27,6 @@ import 'screens/opname_screen.dart';
 import 'screens/pengaturan_screen.dart';
 import 'screens/resep_screen.dart';
 import 'screens/kelola_menu_screen.dart';
-import 'screens/kelola_meja_screen.dart';
 import 'screens/kelola_stok_screen.dart';
 import 'screens/pin_screen.dart';
 import 'screens/branch_wizard_screen.dart';
@@ -225,7 +223,6 @@ const _navItems = <_NavItem>[
   _NavItem('Beranda', Ikon.home_outlined, Ikon.home),
   _NavItem('Kasir', Ikon.point_of_sale_outlined, Ikon.point_of_sale),
   _NavItem('Produk', Ikon.inventory_2_outlined, Ikon.inventory_2),
-  _NavItem('Meja', Ikon.table_restaurant_outlined, Ikon.table_restaurant),
   _NavItem('Dapur', Ikon.soup_kitchen_outlined, Ikon.soup_kitchen),
   _NavItem('Laporan', Ikon.bar_chart_outlined, Ikon.bar_chart),
   _NavItem('Stok Bahan', Ikon.inventory_outlined, Ikon.inventory),
@@ -248,7 +245,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _index = 0;
   final List<CartItem> _cart = [];
   List<KitchenOrder> _kitchen = seedKitchenOrders();
-  CafeTable? _selectedTable;
   int _orderCounter = 1043;
 
   /// Draf kasir berjalan (v0.16.0): jenis pesanan + promo
@@ -356,7 +352,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   // ---------- Data tersimpan (dimuat dari LocalStore) ----------
   bool _ready = false;
   List<MenuItem> _menus = [];
-  List<CafeTable> _tables = [];
   List<Ingredient> _ingredients = [];
   AppSettings _settings = AppSettings();
   List<TxRecord> _transactions = [];
@@ -398,7 +393,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {
       _menus = data.menus;
-      _tables = data.tables;
       _ingredients = data.ingredients;
       _settings = data.settings;
       // Migrasi backend bawaan (sekali jalan): tanam nilai
@@ -430,7 +424,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       _sesi = data.sesi;
       _kitchen = data.dapur;
       // Pulihkan draf kasir (v0.16.0): keranjang yang belum
-      // dibayar, meja terpilih, nomor urut, jenis & promo —
+      // dibayar, nomor urut, jenis & promo —
       // supaya pesanan tidak hilang bila aplikasi tertutup
       // paksa. Baris yang menunya sudah dihapus dibuang.
       _draftJenis = draft.jenis;
@@ -443,7 +437,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             if (_menus.any((m) => m.id == b.menuId))
               CartItem(menu: _menus.firstWhere((m) => m.id == b.menuId), variant: b.variant, note: b.note, qty: b.qty, unitPrice: b.unitPrice),
         ]);
-      _selectedTable = draft.nomorMeja == null ? null : _tables.where((t) => t.number == draft.nomorMeja).firstOrNull;
       _stokDikenal
         ..clear()
         ..addAll({for (final i in _ingredients) i.id: i.stock});
@@ -757,7 +750,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// sudah diatur → sinkron sekarang.
   void _syncTap() {
     if (!_syncSiap) {
-      setState(() => _index = 7);
+      setState(() => _index = 6);
     } else if (!_settings.cloudSyncEnabled) {
       _openSyncStatus();
     } else {
@@ -881,35 +874,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (mounted) tampilToast(context, 'Produk "${m.name}" dihapus.', icon: Ikon.delete_outline);
   }
 
-  // ---------- CRUD: Meja ----------
-  void _addTable(CafeTable t) {
-    setState(() {
-      _tables.add(t);
-      _tables.sort((a, b) => a.number.compareTo(b.number));
-    });
-    LocalStore.saveTables(_tables);
-    _extraBerubah();
-    _jadwalkanSinkron();
-  }
-
-  void _tableChanged() {
-    setState(() => _tables.sort((a, b) => a.number.compareTo(b.number)));
-    LocalStore.saveTables(_tables);
-    _extraBerubah();
-    _jadwalkanSinkron();
-  }
-
-  void _deleteTable(CafeTable t) {
-    setState(() {
-      _tables.remove(t);
-      if (_selectedTable == t) _selectedTable = null;
-    });
-    LocalStore.saveTables(_tables);
-    _extraBerubah();
-    _jadwalkanSinkron();
-    if (mounted) tampilToast(context, 'Meja ${t.number} dihapus.', icon: Ikon.delete_outline);
-  }
-
   // ---------- Gudang: mutasi stok ----------
   /// Catat satu pergerakan stok. [ing.stock] harus SUDAH berubah
   /// sebelum dipanggil (stokSesudah dibaca darinya, kecuali diberi
@@ -1031,12 +995,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void _openKelolaMenu() => Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => KelolaMenuScreen(menus: _menus, onAdd: _addMenu, onChanged: _menuChanged, onDelete: _deleteMenu, ingredients: _ingredients),
-        ),
-      );
-
-  void _openKelolaMeja() => Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => KelolaMejaScreen(tables: _tables, onAdd: _addTable, onChanged: _tableChanged, onDelete: _deleteTable),
         ),
       );
 
@@ -1182,10 +1140,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _openPajak() => Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => LaporanPajakScreen(transactions: _transactions, branchId: _settings.activeBranchId)),
-      );
-
-  void _openPiutang() => Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => LaporanPiutangScreen(tables: _tables)),
       );
 
   void _openLabaRugi() => Navigator.of(context).push(
@@ -1531,7 +1485,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       }
       Navigator.of(context).pop();
       setState(() {
-        _index = 6;
+        _index = 5;
         if (bahan != null) {
           _stokQueryAwal = bahan.name;
           _stokFokusKode++;
@@ -1909,7 +1863,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       perbaruiSemua: perbaruiSemua,
       dikenal: _dikenal,
       extras: DataEkstra(
-        tables: _tables,
         promos: _promos,
         expenses: _expenses,
         hutang: _hutang,
@@ -2005,7 +1958,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         // dengan hasil gabungan awan+lokal.
         final ex = hasil.extras;
         if (ex != null) {
-          _tables = ex.tables;
           _promos = ex.promos;
           _expenses = ex.expenses;
           _hutang = ex.hutang;
@@ -2014,17 +1966,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           _kitchen = ex.dapur;
           _pemasukan = ex.pemasukan;
           if (ex.struk != null) _desainStruk = ex.struk!;
-          // Meja terpilih disambung ulang ke objek di daftar
-          // baru (daftar lama sudah dibuang).
-          if (_selectedTable != null) {
-            _selectedTable = _tables.where((t) => t.number == _selectedTable!.number).firstOrNull;
-          }
           // Draf dari perangkat lain hanya diterapkan bila
-          // keranjang di sini SEDANG KOSONG dan tidak ada meja
-          // terpilih — pesanan yang sedang diketik kasir tidak
-          // boleh ditimpa draf dari HP lain.
+          // keranjang di sini SEDANG KOSONG — pesanan yang
+          // sedang diketik kasir tidak boleh ditimpa draf dari
+          // HP lain.
           final d = ex.draft;
-          if (d != null && _cart.isEmpty && _selectedTable == null) {
+          if (d != null && _cart.isEmpty) {
             _draftJenis = d.jenis;
             _draftPromoId = d.promoId;
             _orderCounter = d.counter;
@@ -2035,7 +1982,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   if (_menus.any((m) => m.id == b.menuId))
                     CartItem(menu: _menus.firstWhere((m) => m.id == b.menuId), variant: b.variant, note: b.note, qty: b.qty, unitPrice: b.unitPrice),
               ]);
-            _selectedTable = d.nomorMeja == null ? null : _tables.where((t) => t.number == d.nomorMeja).firstOrNull;
           }
         }
         final n = DateTime.now();
@@ -2058,7 +2004,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       LocalStore.saveTransactions(_transactions);
       LocalStore.saveSettings(_settings);
       if (hasil.extras != null) {
-        LocalStore.saveTables(_tables);
         LocalStore.savePromos(_promos);
         LocalStore.saveExpenses(_expenses);
         LocalStore.saveHutang(_hutang);
@@ -2212,14 +2157,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   // ---------- Draf kasir & dapur (v0.16.0) ----------
 
   /// Simpan keadaan kasir yang sedang berjalan ke disk:
-  /// isi keranjang, meja, nomor urut, jenis, promo, dan
+  /// isi keranjang, nomor urut, jenis, promo, dan
   /// seluruh antrean dapur. Dipanggil sesudah SETIAP perubahan
   /// supaya tidak ada pesanan yang hilang bila aplikasi
   /// tertutup paksa atau HP mati di tengah pesanan.
   /// Potret draf kasir saat ini (untuk disimpan & disinkronkan).
   DraftKasir get _draftSekarang => DraftKasir(
         items: [for (final c in _cart) BarisKeranjang(menuId: c.menu.id, variant: c.variant, note: c.note, qty: c.qty, unitPrice: c.unitPrice)],
-        nomorMeja: _selectedTable?.number,
         counter: _orderCounter,
         jenis: _draftJenis,
         promoId: _draftPromoId,
@@ -2283,9 +2227,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _simpanDraft();
   }
 
-  void _checkout(String paymentMethod, String tableLabel, String orderType, Promo? promo, {int tamu = 0, String namaPelanggan = '', List<BagianBayar> bagian = const []}) {
-    // Total dihitung SEBELUM keranjang dikosongkan, untuk catatan
-    // tagihan berjalan di kartu meja.
+  void _checkout(String paymentMethod, String orderType, Promo? promo, {int tamu = 0, String namaPelanggan = '', List<BagianBayar> bagian = const []}) {
     final subtotal = _cart.fold(0, (a, c) => a + c.total);
     final serviceAmt = (subtotal * _settings.servicePercent / 100).round();
     final taxAmt = (subtotal * _settings.taxPercent / 100).round();
@@ -2306,29 +2248,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           0,
           KitchenOrder(
             id: orderId,
-            // Tanpa meja + ada nama pelanggan → tiket dapur
-            // memakai nama itu (v0.33.0) supaya dapur bisa
-            // memanggil nama saat pesanan siap.
-            tableLabel: _selectedTable == null && namaPelanggan.isNotEmpty ? namaPelanggan : tableLabel,
+            // Nama pelanggan 'Atas nama' jadi label tiket
+            // dapur supaya dapur bisa memanggil nama saat
+            // pesanan siap; kosong → labelnya jenis pesanan.
+            label: namaPelanggan.isNotEmpty ? namaPelanggan : (orderType == 'Takeaway' ? 'Bungkus' : 'Dine-in'),
             orderType: orderType,
             lines: lines,
             status: KitchenStatus.baru,
             time: 'Baru saja',
           ),
         );
-      }
-      if (_selectedTable != null) {
-        if (_selectedTable!.status == TableStatus.kosong) {
-          _selectedTable!.status = TableStatus.terisi;
-          _selectedTable!.guestName = 'Pelanggan';
-        }
-        // Nama "atas nama" dari Pembayaran jadi nama tamu
-        // meja (v0.33.0) — lebih berguna daripada 'Pelanggan'.
-        if (namaPelanggan.isNotEmpty) _selectedTable!.guestName = namaPelanggan;
-        // Kartu meja wajib mencerminkan pesanan yang masuk — dulu
-        // jumlahnya diam di Rp0 walau sudah pesan & bayar.
-        _selectedTable!.openAmount += grandTotal;
-        _selectedTable!.since ??= _nowHHmm();
       }
       // Catat transaksi ASLI untuk Beranda & laporan (penjualan
       // hari ini, pajak terkumpul, per cabang).
@@ -2398,7 +2327,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // Struk di dialog sesudah bayar.
     if (_transactions.isNotEmpty) _txTerakhirCheckout = _transactions.last;
     _simpanDraft();
-    LocalStore.saveTables(_tables);
     _extraBerubah();
     LocalStore.saveTransactions(_transactions);
     LocalStore.saveIngredients(_ingredients);
@@ -2406,11 +2334,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _tandaiKotor('ingredients');
     _jadwalkanSinkron();
     _periksaStokNotifikasi();
-  }
-
-  String _nowHHmm() {
-    final n = DateTime.now();
-    return '${n.hour.toString().padLeft(2, '0')}:${n.minute.toString().padLeft(2, '0')}';
   }
 
   // ---------- Kitchen ----------
@@ -2426,25 +2349,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       }
     });
     _simpanDraft();
-  }
-
-  void _selectTable(CafeTable t) {
-    setState(() => _selectedTable = t);
-    _simpanDraft();
-  }
-
-  /// Bebaskan meja (v0.33.0): tamu sudah pulang — status
-  /// kembali Kosong, nama tamu, total belanja berjalan, dan
-  /// jam mulai dibersihkan. Transaksi tercatat tidak disentuh.
-  void _bebaskanMeja(CafeTable t) {
-    setState(() {
-      t.status = TableStatus.kosong;
-      t.guestName = null;
-      t.openAmount = 0;
-      t.since = null;
-    });
-    LocalStore.saveTables(_tables);
-    _extraBerubah();
   }
 
   /// Tumpukan layar utama dengan pudar singkat saat pindah tab
@@ -2551,13 +2455,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         kitchenActive: _kitchen.length,
         kitchenEnabled: _settings.kitchenEnabled,
         menuCount: _menus.length,
-        tablesEnabled: _settings.tablesEnabled,
-        tablesOccupied: _tables.where((t) => t.status != TableStatus.kosong).length,
-        tablesTotal: _tables.length,
         noticeCount: _belumDibaca,
         onOpenKasir: () => setState(() => _index = 1),
         onNavigate: (i) => setState(() => _index = i),
-        onManageTables: _openKelolaMeja,
         onManageIngredients: _openKelolaStok,
         onSwitchBranch: _switchBranch,
         onOpenNotices: _openNotices,
@@ -2577,14 +2477,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         KasirScreen(
           cart: _cart,
           menus: _menus,
-        // Meja mati → kasir tidak membawa meja sama sekali.
-        selectedTable: _settings.tablesEnabled ? _selectedTable : null,
-        tables: _tables,
         servicePercent: _settings.servicePercent,
         taxPercent: _settings.taxPercent,
-        tablesEnabled: _settings.tablesEnabled,
         kitchenEnabled: _settings.kitchenEnabled,
-        onSelectTable: _selectTable,
         onAdd: _addToCart,
         onInc: _inc,
         onDec: _dec,
@@ -2618,23 +2513,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onUbahNamaKategori: _ubahNamaKategori,
         onHapusKategori: _hapusKategori,
       ),
-      MejaScreen(
-        tables: _tables,
-        selectedTable: _selectedTable,
-        onSelect: _selectTable,
-        // Kasir sekarang indeks 1 (indeks 0 = Beranda).
-        onGoKasir: () => setState(() => _index = 1),
-        onBebaskan: _bebaskanMeja,
-      ),
       DapurScreen(orders: _kitchen, onAdvance: _advanceKitchen),
       LaporanScreen(
         transactions: _transactions,
         branchId: _settings.activeBranchId,
-        tables: _tables,
         onOpenRiwayat: _openRiwayat,
         onOpenBulanan: _openBulanan,
         onOpenPajak: _openPajak,
-        onOpenPiutang: _openPiutang,
         onOpenLabaRugi: _openLabaRugi,
         onOpenNeraca: _openNeraca,
         onOpenArusKas: _openArusKas,
@@ -2669,27 +2554,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         servicePercent: _settings.servicePercent,
         taxPercent: _settings.taxPercent,
         menuCount: _menus.length,
-        tableCount: _tables.length,
         ingredientCount: _ingredients.length,
         onServicePercentChanged: (v) => _settingChanged(() => _settings.servicePercent = v),
         onTaxPercentChanged: (v) => _settingChanged(() => _settings.taxPercent = v),
-        tablesEnabled: _settings.tablesEnabled,
-        onTablesEnabledChanged: (v) => _settingChanged(() {
-          _settings.tablesEnabled = v;
-          if (!v) {
-            // Meja mati: lepas meja terpilih & jangan tinggal di
-            // layar Meja yang sudah tidak ada di navigasi.
-            _selectedTable = null;
-            if (_index == 3) _index = 0;
-          }
-        }),
         kitchenEnabled: _settings.kitchenEnabled,
         onKitchenEnabledChanged: (v) => _settingChanged(() {
           _settings.kitchenEnabled = v;
-          if (!v && _index == 4) _index = 0;
+          if (!v && _index == 3) _index = 0;
         }),
         onManageMenus: _openKelolaMenu,
-        onManageTables: _openKelolaMeja,
         onManageIngredients: _openKelolaStok,
         branches: _settings.branches,
         activeBranchId: _settings.activeBranchId,
@@ -2720,7 +2593,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onHapusSemuaMenu: _hapusSemuaMenu,
       ),
       // Menu khusus HPP & Margin (v0.26.0): halaman utama
-      // kesembilan — masuk sidebar tablet & drawer HP lewat
+      // kedelapan — masuk sidebar tablet & drawer HP lewat
       // daftar navigasi, bukan bar bawah.
       HppMarginScreen(
         menus: _menus,
@@ -2740,17 +2613,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       ),
     ];
 
-    // Indeks layar yang tampil di navigasi. Meja (indeks 3) dan
-    // Dapur (indeks 4) hilang dari SEMUA navigasi saat fiturnya
-    // dimatikan di Pengaturan/wizard.
+    // Indeks layar yang tampil di navigasi. Dapur (indeks 3)
+    // hilang dari SEMUA navigasi saat fiturnya dimatikan di
+    // Pengaturan/wizard.
     final visible = <int>[
       for (var i = 0; i < _navItems.length; i++)
-        if ((i != 3 || _settings.tablesEnabled) && (i != 4 || _settings.kitchenEnabled)) i,
+        if (i != 3 || _settings.kitchenEnabled) i,
     ];
     // Bar bawah HP (urutan pilihan): Beranda, Kasir, Produk, Dapur —
     // Produk masuk bar atas permintaan Adnan (meniru Bisakasir);
-    // Meja & sisanya di sidebar geser 'Lainnya'. Tablet: semua tampil.
-    const barOrder = [0, 1, 2, 4];
+    // sisanya di sidebar geser 'Lainnya'. Tablet: semua tampil.
+    const barOrder = [0, 1, 2, 3];
     final mainNav = <int>[for (final i in barOrder) if (visible.contains(i)) i];
     final drawerNav = <int>[for (final i in visible) if (!mainNav.contains(i)) i];
 
@@ -2792,12 +2665,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             bottom: false,
             child: _tumpukanLayar(screens),
           ),
-          // Menu utama (Beranda, Kasir, Meja, Dapur) tinggal di bar
-          // bawah; menu lain (Laporan, Stok, Pengaturan) pindah ke
-          // sidebar geser yang dibuka dari tombol 'Lainnya' —
-          // permintaan Adnan 2026-11-14: bar bawah lega, menu harian
-          // gampang dijangkau. Saat meja mati, Meja keluar dari daftar
-          // dan Dapur naik mengisi bar bawah.
+          // Menu utama (Beranda, Kasir, Produk, Dapur) tinggal di
+          // bar bawah; menu lain (Laporan, Stok, Pengaturan) pindah
+          // ke sidebar geser yang dibuka dari tombol 'Lainnya' —
+          // permintaan Adnan 2026-11-14: bar bawah lega, menu
+          // harian gampang dijangkau.
           drawer: _PhoneDrawer(
             index: _index,
             items: drawerNav,
@@ -2828,7 +2700,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     icon: _navItems[i].icon,
                     selectedIcon: _navItems[i].selectedIcon,
                     label: _navItems[i].label,
-                    badge: i == 4 ? _kitchen.where((o) => o.status == KitchenStatus.baru).length : 0,
+                    badge: i == 3 ? _kitchen.where((o) => o.status == KitchenStatus.baru).length : 0,
                   ),
                 const TujuanBar(icon: Ikon.menu, selectedIcon: Ikon.menu, label: 'Lainnya'),
               ],
@@ -3109,7 +2981,7 @@ class _SideBar extends StatelessWidget {
   });
   final int index;
 
-  /// Indeks layar yang tampil (Meja bisa hilang saat fiturnya mati).
+  /// Indeks layar yang tampil (Dapur bisa hilang saat fiturnya mati).
   final List<int> items;
   final ValueChanged<int> onChanged;
   final int kitchenCount;
@@ -3193,7 +3065,7 @@ class _SideBar extends StatelessWidget {
                               color: index == i ? Colors.white : AppColors.ink,
                             ),
                           ),
-                          trailing: (i == 4 && kitchenCount > 0) ? StatusChip(label: '$kitchenCount baru', color: AppColors.danger) : null,
+                          trailing: (i == 3 && kitchenCount > 0) ? StatusChip(label: '$kitchenCount baru', color: AppColors.danger) : null,
                           onTap: () => onChanged(i),
                         ),
                       ),

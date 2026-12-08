@@ -1,6 +1,6 @@
 // Tes v0.22.0 (permintaan Adnan 2026-11-20: SEMUA data harus
 // tersimpan di lokal DAN awan + kejadian cabang di HP lain):
-// 1) DataEkstra (meja, promo, pengeluaran, hutang, mutasi,
+// 1) DataEkstra (promo, pengeluaran, hutang, mutasi,
 //    sesi, dapur, desain struk, draf keranjang) pulang-pergi
 //    JSON tanpa hilang.
 // 2) gabungEkstra: gabung per id (server menang), hantu
@@ -46,24 +46,21 @@ void main() {
   });
 
   DataEkstra contohPenuh() => DataEkstra(
-        tables: [CafeTable(number: 3, capacity: 4, status: TableStatus.terisi, guestName: 'Rina', openAmount: 56000, since: '12:05')],
         promos: [Promo(id: 'pr1', nama: 'Hemat Siang', jenis: 'persen', nilai: 10, minBelanja: 50000)],
         expenses: [Pengeluaran(id: 'p1', tanggal: DateTime(2026, 11, 20), kategori: 'Sewa', jumlah: 1100000)],
         hutang: [Hutang(id: 'h1', tanggal: DateTime(2026, 11, 1), kreditur: 'Toko Beras Makmur', jumlah: 850000)],
         mutasi: [MutasiStok(id: 'm1', ingredientId: 'b1', namaBahan: 'Biji Kopi', jenis: 'masuk', jumlah: 5, stokSesudah: 12, satuan: 'kg', waktu: DateTime(2026, 11, 20, 9))],
         sesi: [SesiKasir(id: 's1', branchId: 'c1', dibukaPada: DateTime(2026, 11, 20, 8), modalAwal: 200000, namaKasir: 'Adnan')],
         dapur: [
-          KitchenOrder(id: 'A-1043', tableLabel: 'Meja 3', lines: const [KitchenOrderLine('Kopi Susu', 2)], status: KitchenStatus.dimasak, time: '12:06'),
+          KitchenOrder(id: 'A-1043', label: 'Rina', lines: const [KitchenOrderLine('Kopi Susu', 2)], status: KitchenStatus.dimasak, time: '12:06'),
         ],
         struk: DesainStruk(lebarKertas: 80, teksFooter: 'Makasih!'),
-        draft: DraftKasir(items: [BarisKeranjang(menuId: 'm1', variant: 'Besar', qty: 2, unitPrice: 18000)], nomorMeja: 3, counter: 1044, jenis: 'Dine-in', promoId: 'pr1'),
+        draft: DraftKasir(items: [BarisKeranjang(menuId: 'm1', variant: 'Besar', qty: 2, unitPrice: 18000)], counter: 1044, jenis: 'Dine-in', promoId: 'pr1'),
       );
 
   test('DataEkstra pulang-pergi JSON utuh', () {
     final asal = contohPenuh();
     final hasil = DataEkstra.fromJson(asal.toJson());
-    expect(hasil.tables.single.number, 3);
-    expect(hasil.tables.single.guestName, 'Rina');
     expect(hasil.promos.single.nama, 'Hemat Siang');
     expect(hasil.expenses.single.jumlah, 1100000);
     expect(hasil.hutang.single.kreditur, 'Toko Beras Makmur');
@@ -73,8 +70,7 @@ void main() {
     expect(hasil.struk!.lebarKertas, 80);
     expect(hasil.struk!.teksFooter, 'Makasih!');
     expect(hasil.draft!.items.single.qty, 2);
-    expect(hasil.draft!.nomorMeja, 3);
-    expect(hasil.jumlah, 7);
+    expect(hasil.jumlah, 6);
     // JSON rusak/sebagian tidak meledak.
     final sebagian = DataEkstra.fromJson({'promos': 'bukan-daftar', 'struk': 42});
     expect(sebagian.promos, isEmpty);

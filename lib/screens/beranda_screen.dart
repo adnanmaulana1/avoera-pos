@@ -22,13 +22,9 @@ class BerandaScreen extends StatefulWidget {
     required this.menuCount,
     required this.syncStatus,
     required this.onSyncTap,
-    required this.tablesEnabled,
-    required this.tablesOccupied,
-    required this.tablesTotal,
     required this.noticeCount,
     required this.onOpenKasir,
     required this.onNavigate,
-    required this.onManageTables,
     required this.onManageIngredients,
     required this.onSwitchBranch,
     required this.onOpenNotices,
@@ -49,13 +45,9 @@ class BerandaScreen extends StatefulWidget {
   /// (sinkron sekarang / buka pengaturan sinkron).
   final StatusSinkron syncStatus;
   final VoidCallback onSyncTap;
-  final bool tablesEnabled;
-  final int tablesOccupied;
-  final int tablesTotal;
   final int noticeCount;
   final VoidCallback onOpenKasir;
   final ValueChanged<int> onNavigate;
-  final VoidCallback onManageTables;
   final VoidCallback onManageIngredients;
   final ValueChanged<Branch> onSwitchBranch;
   final VoidCallback onOpenNotices;
@@ -116,13 +108,11 @@ class _BerandaScreenState extends State<BerandaScreen> {
     final latest = [...tx]..sort((a, b) => b.at.compareTo(a.at));
 
     final tiles = <(IconData, String, VoidCallback)>[
-      if (widget.tablesEnabled) (Ikon.table_restaurant_outlined, 'Meja', () => widget.onNavigate(3)),
-      if (widget.kitchenEnabled) (Ikon.soup_kitchen_outlined, 'Dapur', () => widget.onNavigate(4)),
+      if (widget.kitchenEnabled) (Ikon.soup_kitchen_outlined, 'Dapur', () => widget.onNavigate(3)),
       (Ikon.inventory_2_outlined, 'Produk', () => widget.onNavigate(2)),
-      (Ikon.bar_chart_outlined, 'Laporan', () => widget.onNavigate(5)),
-      (Ikon.inventory_outlined, 'Stok Bahan', () => widget.onNavigate(6)),
-      (Ikon.settings_outlined, 'Pengaturan', () => widget.onNavigate(7)),
-      if (widget.tablesEnabled) (Ikon.table_bar_outlined, 'Atur Meja', widget.onManageTables),
+      (Ikon.bar_chart_outlined, 'Laporan', () => widget.onNavigate(4)),
+      (Ikon.inventory_outlined, 'Stok Bahan', () => widget.onNavigate(5)),
+      (Ikon.settings_outlined, 'Pengaturan', () => widget.onNavigate(6)),
       (Ikon.fact_check_outlined, 'Atur Stok', widget.onManageIngredients),
     ];
 
@@ -338,14 +328,14 @@ class _BerandaScreenState extends State<BerandaScreen> {
                 _KolomStat(label: 'Rata-rata', value: rupiah(avgToday), onTap: widget.onOpenRiwayat),
                 const _PemisahStat(),
                 widget.kitchenEnabled
-                    ? _KolomStat(label: 'Di Dapur', value: '${widget.kitchenActive}', onTap: () => widget.onNavigate(4))
+                    ? _KolomStat(label: 'Di Dapur', value: '${widget.kitchenActive}', onTap: () => widget.onNavigate(3))
                     : _KolomStat(label: 'Menu Dijual', value: '${widget.menuCount}', onTap: () => widget.onNavigate(2)),
               ],
             ),
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
-        _ChartCard(tx: tx, bulanan: _bulanan, onToggle: (b) => setState(() => _bulanan = b), hariSingkat: _hariSingkat, onTap: () => widget.onNavigate(5)),
+        _ChartCard(tx: tx, bulanan: _bulanan, onToggle: (b) => setState(() => _bulanan = b), hariSingkat: _hariSingkat, onTap: () => widget.onNavigate(4)),
         const SizedBox(height: AppSpacing.lg),
         AppCard(
           child: Row(
@@ -364,9 +354,8 @@ class _BerandaScreenState extends State<BerandaScreen> {
                     Text('Kasir', style: AppText.subtitle),
                     Text(
                       [
-                        if (widget.tablesEnabled) '${widget.tablesOccupied} dari ${widget.tablesTotal} meja terisi',
                         if (widget.kitchenEnabled) '${widget.kitchenActive} pesanan di dapur',
-                        if (!widget.tablesEnabled && !widget.kitchenEnabled) 'Siap melayani pesanan',
+                        if (!widget.kitchenEnabled) 'Siap melayani pesanan',
                       ].join(' · '),
                       style: AppText.small.copyWith(color: AppColors.muted),
                     ),

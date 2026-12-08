@@ -39,7 +39,7 @@ void main() {
     test('KitchenOrder JSON pulang-pergi utuh', () {
       final asli = KitchenOrder(
         id: 'A-2001',
-        tableLabel: 'Meja 4',
+        label: 'Budi',
         lines: const [KitchenOrderLine('Caffe Latte', 2, 'Less sugar'), KitchenOrderLine('Kentang Goreng', 1)],
         status: KitchenStatus.dimasak,
         time: '19:42',
@@ -47,7 +47,7 @@ void main() {
       );
       final pulih = KitchenOrder.fromJson(asli.toJson());
       expect(pulih.id, 'A-2001');
-      expect(pulih.tableLabel, 'Meja 4');
+      expect(pulih.label, 'Budi');
       expect(pulih.status, KitchenStatus.dimasak);
       expect(pulih.orderType, 'Takeaway');
       expect(pulih.lines.length, 2);
@@ -59,7 +59,6 @@ void main() {
     test('DraftKasir JSON pulang-pergi utuh', () {
       final asli = DraftKasir(
         items: const [BarisKeranjang(menuId: 'k1', variant: 'Besar · Less sugar', note: 'Tanpa es', qty: 3, unitPrice: 22000)],
-        nomorMeja: 7,
         counter: 2000,
         jenis: 'Bungkus',
         promoId: 'pr9',
@@ -68,7 +67,6 @@ void main() {
       expect(pulih.items.single.menuId, 'k1');
       expect(pulih.items.single.qty, 3);
       expect(pulih.items.single.unitPrice, 22000);
-      expect(pulih.nomorMeja, 7);
       expect(pulih.counter, 2000);
       expect(pulih.jenis, 'Bungkus');
       expect(pulih.promoId, 'pr9');
@@ -76,7 +74,7 @@ void main() {
 
     test('LocalStore: dapur & draf kasir tersimpan lalu terbaca lagi', () async {
       await LocalStore.saveDapur([
-        KitchenOrder(id: 'A-9', tableLabel: 'Bungkus', lines: const [KitchenOrderLine('Americano', 1)], status: KitchenStatus.baru, time: '08:00', orderType: 'Takeaway'),
+        KitchenOrder(id: 'A-9', label: 'Bungkus', lines: const [KitchenOrderLine('Americano', 1)], status: KitchenStatus.baru, time: '08:00', orderType: 'Takeaway'),
       ]);
       await LocalStore.saveDraftKasir(DraftKasir(
         items: const [BarisKeranjang(menuId: 'k3', variant: 'Reguler', qty: 1, unitPrice: 15000)],

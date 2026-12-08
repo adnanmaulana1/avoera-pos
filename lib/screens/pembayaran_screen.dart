@@ -48,7 +48,6 @@ class PembayaranScreen extends StatefulWidget {
     this.diskon = 0,
     this.promoNama = '',
     this.jenisAwal = 'Dine-in',
-    this.labelMeja = '',
   });
 
   final int subtotal;
@@ -70,11 +69,6 @@ class PembayaranScreen extends StatefulWidget {
   /// hasil akhirnya dikembalikan lewat HasilBayar.
   final String jenisAwal;
 
-  /// Label meja terpilih ('Meja 3'); tidak kosong = pesanan
-  /// meja, jenisnya terkunci Dine-in (kartu tampil statis,
-  /// tidak bisa diganti Bungkus).
-  final String labelMeja;
-
   @override
   State<PembayaranScreen> createState() => _PembayaranScreenState();
 }
@@ -90,8 +84,7 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
   /// Jumlah tamu yang dicatat kasir (0 = tidak dicatat).
   int _tamu = 0;
 
-  /// Nama pelanggan "atas nama" (v0.33.0, permintaan klien
-  /// pengganti pemilih meja) — boleh kosong.
+  /// Nama pelanggan "atas nama" (v0.33.0) — boleh kosong.
   final _namaCtrl = TextEditingController();
   // Kolom nominal & ubin berbagi satu nilai: memilih ubin
   // mengisi kolom (berformat titik), mengetik memperbarui ubin.
@@ -186,27 +179,13 @@ class _PembayaranScreenState extends State<PembayaranScreen> {
           const SizedBox(height: AppSpacing.xl),
           Text('Jenis pesanan', style: AppText.subtitle),
           const SizedBox(height: AppSpacing.sm),
-          if (widget.labelMeja.isNotEmpty)
-            _kartuPilih(
-              aktif: true,
-              onTap: null,
-              isi: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Ikon.table_restaurant_outlined, size: 26, color: AppColors.accentDark),
-                  const SizedBox(width: AppSpacing.sm),
-                  Text('Dine-in · ${widget.labelMeja}', style: AppText.subtitle.copyWith(fontSize: 14, color: AppColors.accentDark)),
-                ],
-              ),
-            )
-          else
-            Row(
-              children: [
-                Expanded(child: _kartuJenis('Dine-in', Ikon.table_restaurant_outlined)),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(child: _kartuJenis('Bungkus', Ikon.shopping_bag_outlined)),
-              ],
-            ),
+          Row(
+            children: [
+              Expanded(child: _kartuJenis('Dine-in', Ikon.table_restaurant_outlined)),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(child: _kartuJenis('Bungkus', Ikon.shopping_bag_outlined)),
+            ],
+          ),
           // ===== Atas nama pelanggan (v0.33.0) =====
           const SizedBox(height: AppSpacing.xl),
           Text('Atas nama', style: AppText.subtitle),

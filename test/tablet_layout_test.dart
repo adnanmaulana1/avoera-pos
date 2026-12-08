@@ -23,7 +23,7 @@ void main() {
     // geser — buka dulu lewat tombol Lainnya di bar bawah.
     final phoneLayout = size.width < 900;
     const drawerLabels = ['Laporan', 'Stok Bahan', 'Pengaturan'];
-    for (final label in ['Meja', 'Dapur', 'Laporan', 'Stok Bahan', 'Pengaturan', 'Kasir']) {
+    for (final label in ['Dapur', 'Laporan', 'Stok Bahan', 'Pengaturan', 'Kasir']) {
       if (phoneLayout && drawerLabels.contains(label)) {
         await tester.tap(find.descendant(of: find.byType(BarNavigasiBawah), matching: find.text('Lainnya')));
         await tester.pumpAndSettle();

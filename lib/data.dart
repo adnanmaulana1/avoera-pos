@@ -4,13 +4,13 @@ import 'package:avoera_pos/ikon.dart';
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.37.0';
+const appVersion = '0.38.0';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 83;
+const appBuild = 84;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -24,7 +24,6 @@ class AppSettings {
     this.batasMarginCukup = 65,
     this.targetMargin = 65,
     this.versiAmbangMargin = 0,
-    this.tablesEnabled = true,
     this.kitchenEnabled = true,
     List<Branch>? branches,
     this.activeBranchId = 'c1',
@@ -63,11 +62,6 @@ class AppSettings {
   /// 15/30/40 → standar F&B 50/65/65). 0 = belum dimigrasi.
   int versiAmbangMargin;
   int taxPercent;
-
-  /// Meja TIDAK wajib (permintaan Adnan 2026-11-14): kedai tanpa
-  /// meja bisa mematikan ini dari Pengaturan — menu Meja hilang dari
-  /// navigasi dan kasir tidak lagi menawarkan pilihan meja.
-  bool tablesEnabled;
 
   /// Dapur juga fitur opsional (permintaan Adnan 2026-11-14):
   /// kedai yang masakannya tidak lewat layar dapur bisa mematikannya
@@ -136,7 +130,6 @@ class AppSettings {
         'targetMargin': targetMargin,
         'versiAmbangMargin': versiAmbangMargin,
         'taxPercent': taxPercent,
-        'tablesEnabled': tablesEnabled,
         'kitchenEnabled': kitchenEnabled,
         'branches': branches.map((b) => b.toJson()).toList(),
         'activeBranchId': activeBranchId,
@@ -164,8 +157,6 @@ class AppSettings {
         batasMarginCukup: (j['batasMarginCukup'] as num?)?.toInt() ?? 65,
         targetMargin: (j['targetMargin'] as num?)?.toInt() ?? 65,
         taxPercent: (j['taxPercent'] as num?)?.toInt() ?? 10,
-        // Data lama belum punya kunci ini → meja tetap aktif.
-        tablesEnabled: j['tablesEnabled'] as bool? ?? true,
         // Data lama belum punya kunci ini → dapur tetap aktif.
         kitchenEnabled: j['kitchenEnabled'] as bool? ?? true,
         branches: (j['branches'] as List?)?.map((e) => Branch.fromJson(e as Map<String, dynamic>)).toList(),
@@ -568,65 +559,6 @@ List<MenuItem> seedMenus() => <MenuItem>[
   MenuItem(id: 'p3', name: 'Paket Nongkrong Berempat', category: 'Paket', price: 119000, color: Color(0xFF4527A0), icon: Ikon.groups),
 ];
 
-// ---------- Meja ----------
-enum TableStatus { kosong, terisi, belumBayar }
-
-extension TableStatusLabel on TableStatus {
-  String get label => switch (this) {
-        TableStatus.kosong => 'Kosong',
-        TableStatus.terisi => 'Terisi',
-        TableStatus.belumBayar => 'Belum Bayar',
-      };
-  Color get color => switch (this) {
-        TableStatus.kosong => const Color(0xFF059669),
-        TableStatus.terisi => const Color(0xFFD97706),
-        TableStatus.belumBayar => const Color(0xFFDC2626),
-      };
-}
-
-class CafeTable {
-  CafeTable({required this.number, required this.capacity, required this.status, this.guestName, this.openAmount = 0, this.since});
-  int number;
-  int capacity;
-  TableStatus status;
-  String? guestName;
-  int openAmount;
-  String? since;
-
-  Map<String, dynamic> toJson() => {
-        'number': number,
-        'capacity': capacity,
-        'status': status.index,
-        'guestName': guestName,
-        'openAmount': openAmount,
-        'since': since,
-      };
-
-  factory CafeTable.fromJson(Map<String, dynamic> j) => CafeTable(
-        number: (j['number'] as num).toInt(),
-        capacity: (j['capacity'] as num).toInt(),
-        status: TableStatus.values[(j['status'] as num).toInt()],
-        guestName: j['guestName'] as String?,
-        openAmount: (j['openAmount'] as num?)?.toInt() ?? 0,
-        since: j['since'] as String?,
-      );
-}
-
-List<CafeTable> seedTables() => [
-      CafeTable(number: 1, capacity: 2, status: TableStatus.kosong),
-      CafeTable(number: 2, capacity: 2, status: TableStatus.terisi, guestName: 'Rina', openAmount: 56000, since: '19:12'),
-      CafeTable(number: 3, capacity: 4, status: TableStatus.belumBayar, guestName: 'Budi', openAmount: 124000, since: '18:47'),
-      CafeTable(number: 4, capacity: 4, status: TableStatus.kosong),
-      CafeTable(number: 5, capacity: 6, status: TableStatus.terisi, guestName: 'Kantor PT Sinar', openAmount: 238000, since: '19:05'),
-      CafeTable(number: 6, capacity: 2, status: TableStatus.kosong),
-      CafeTable(number: 7, capacity: 4, status: TableStatus.belumBayar, guestName: 'Andi', openAmount: 74000, since: '19:20'),
-      CafeTable(number: 8, capacity: 8, status: TableStatus.kosong),
-      CafeTable(number: 9, capacity: 2, status: TableStatus.terisi, guestName: 'Sari', openAmount: 40000, since: '19:31'),
-      CafeTable(number: 10, capacity: 4, status: TableStatus.kosong),
-      CafeTable(number: 11, capacity: 4, status: TableStatus.kosong),
-      CafeTable(number: 12, capacity: 6, status: TableStatus.kosong),
-    ];
-
 // ---------- Keranjang ----------
 class CartItem {
   CartItem({required this.menu, required this.variant, this.note = '', this.qty = 1, required this.unitPrice});
@@ -671,9 +603,15 @@ class KitchenOrderLine {
 }
 
 class KitchenOrder {
-  KitchenOrder({required this.id, required this.tableLabel, required this.lines, required this.status, required this.time, this.orderType = 'Dine-in'});
+  KitchenOrder({required this.id, required this.label, required this.lines, required this.status, required this.time, this.orderType = 'Dine-in'});
   final String id;
-  final String tableLabel;
+
+  /// Penanda pesanan di tiket dapur: nama pelanggan dari kolom
+  /// 'Atas nama' bila diisi, selain itu jenis pesanannya
+  /// ('Bungkus'/'Dine-in'). Dulu bernama tableLabel (fitur Meja
+  /// dihapus total di v0.38.0); fromJson tetap membaca kunci
+  /// lama 'tableLabel' supaya data lama tidak rusak.
+  final String label;
   final List<KitchenOrderLine> lines;
   KitchenStatus status;
   final String time;
@@ -681,7 +619,7 @@ class KitchenOrder {
 
   Map<String, dynamic> toJson() => {
         'id': id,
-        'tableLabel': tableLabel,
+        'label': label,
         'lines': lines.map((l) => l.toJson()).toList(),
         'status': status.name,
         'time': time,
@@ -690,7 +628,7 @@ class KitchenOrder {
 
   factory KitchenOrder.fromJson(Map<String, dynamic> j) => KitchenOrder(
         id: j['id'] as String? ?? '',
-        tableLabel: j['tableLabel'] as String? ?? '',
+        label: j['label'] as String? ?? j['tableLabel'] as String? ?? '',
         lines: ((j['lines'] as List?) ?? const []).map((e) => KitchenOrderLine.fromJson((e as Map).cast<String, dynamic>())).toList(),
         status: KitchenStatus.values.asNameMap()[j['status'] as String?] ?? KitchenStatus.baru,
         time: j['time'] as String? ?? '',
@@ -722,21 +660,19 @@ class BarisKeranjang {
 }
 
 /// Draf kasir yang sedang berjalan (v0.16.0): isi keranjang,
-/// meja terpilih, nomor urut pesanan, jenis pesanan, dan promo
+/// nomor urut pesanan, jenis pesanan, dan promo
 /// terpilih — disimpan lokal tiap ada perubahan supaya pesanan
 /// yang belum dibayar TIDAK hilang bila aplikasi tertutup paksa
 /// atau HP mati. Lokal saja, tidak ikut sinkron.
 class DraftKasir {
-  DraftKasir({this.items = const [], this.nomorMeja, this.counter = 1043, this.jenis = 'Dine-in', this.promoId});
+  DraftKasir({this.items = const [], this.counter = 1043, this.jenis = 'Dine-in', this.promoId});
   final List<BarisKeranjang> items;
-  final int? nomorMeja;
   final int counter;
   final String jenis;
   final String? promoId;
 
   Map<String, dynamic> toJson() => {
         'items': items.map((b) => b.toJson()).toList(),
-        'nomorMeja': nomorMeja,
         'counter': counter,
         'jenis': jenis,
         'promoId': promoId,
@@ -744,7 +680,6 @@ class DraftKasir {
 
   factory DraftKasir.fromJson(Map<String, dynamic> j) => DraftKasir(
         items: ((j['items'] as List?) ?? const []).map((e) => BarisKeranjang.fromJson((e as Map).cast<String, dynamic>())).toList(),
-        nomorMeja: (j['nomorMeja'] as num?)?.toInt(),
         counter: (j['counter'] as num?)?.toInt() ?? 1043,
         jenis: j['jenis'] as String? ?? 'Dine-in',
         promoId: j['promoId'] as String?,
@@ -752,24 +687,24 @@ class DraftKasir {
 }
 
 List<KitchenOrder> seedKitchenOrders() => [
-      KitchenOrder(id: 'A-1042', tableLabel: 'Meja 3', time: '19:42', status: KitchenStatus.baru, lines: const [
+      KitchenOrder(id: 'A-1042', label: 'Budi', time: '19:42', status: KitchenStatus.baru, lines: const [
         KitchenOrderLine('Kopi Susu Gula Aren', 2, 'Less sugar'),
         KitchenOrderLine('Nasi Ayam Geprek', 1, 'Pedas sedang'),
         KitchenOrderLine('Kentang Goreng', 1),
       ]),
-      KitchenOrder(id: 'A-1041', tableLabel: 'Meja 5', time: '19:36', status: KitchenStatus.baru, lines: const [
+      KitchenOrder(id: 'A-1041', label: 'PT Sinar', time: '19:36', status: KitchenStatus.baru, lines: const [
         KitchenOrderLine('Caffe Latte', 3),
         KitchenOrderLine('Mie Goreng Telur', 2),
       ]),
-      KitchenOrder(id: 'A-1040', tableLabel: 'Bungkus', orderType: 'Takeaway', time: '19:29', status: KitchenStatus.dimasak, lines: const [
+      KitchenOrder(id: 'A-1040', label: 'Bungkus', orderType: 'Takeaway', time: '19:29', status: KitchenStatus.dimasak, lines: const [
         KitchenOrderLine('Americano', 1),
         KitchenOrderLine('Roti Bakar Coklat Keju', 1),
       ]),
-      KitchenOrder(id: 'A-1039', tableLabel: 'Meja 2', time: '19:21', status: KitchenStatus.dimasak, lines: const [
+      KitchenOrder(id: 'A-1039', label: 'Rina', time: '19:21', status: KitchenStatus.dimasak, lines: const [
         KitchenOrderLine('Matcha Latte', 1),
         KitchenOrderLine('Nasi Goreng Kampung', 1, 'Tidak pedas'),
       ]),
-      KitchenOrder(id: 'A-1038', tableLabel: 'Meja 9', time: '19:14', status: KitchenStatus.selesai, lines: const [
+      KitchenOrder(id: 'A-1038', label: 'Sari', time: '19:14', status: KitchenStatus.selesai, lines: const [
         KitchenOrderLine('Kopi Tubruk', 2),
         KitchenOrderLine('Pisang Goreng Coklat', 1),
       ]),
@@ -1000,10 +935,9 @@ class TxRecord {
   /// TIDAK dihitung sebagai kunjungan tanpa tamu.
   final int tamu;
 
-  /// Nama pelanggan "atas nama" (v0.33.0, permintaan klien:
-  /// ganti pemilih meja dengan input nama) — diisi kasir di
+  /// Nama pelanggan "atas nama" (v0.33.0) — diisi kasir di
   /// halaman Pembayaran, tercetak di struk, tampil di Detail
-  /// Transaksi, dan jadi label tiket dapur bila tanpa meja.
+  /// Transaksi, dan jadi label tiket dapur.
   /// '' = tidak diisi; transaksi lama tidak punya kolomnya.
   final String namaPelanggan;
 

@@ -145,7 +145,7 @@ class _OrderCard extends StatelessWidget {
             children: [
               Text(order.id, style: AppText.subtitle.copyWith(fontWeight: FontWeight.w800)),
               const SizedBox(width: AppSpacing.sm),
-              StatusChip(label: order.tableLabel, color: AppColors.accentDark),
+              StatusChip(label: order.label, color: AppColors.accentDark),
               const Spacer(),
               Text(order.time, style: AppText.small.copyWith(color: AppColors.muted)),
             ],

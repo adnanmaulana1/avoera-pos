@@ -66,14 +66,13 @@ List<String> idHantuDiServer({required Set<String> idServer, required Set<String
 ///
 /// Disimpan sebagai SATU baris blob id 'extras' di tabel
 /// avoera_settings yang sudah ada — tanpa tabel baru di server.
-/// Isinya: meja, promo, pengeluaran, hutang, mutasi stok, sesi
+/// Isinya: promo, pengeluaran, hutang, mutasi stok, sesi
 /// kasir, antrean dapur, desain struk, dan draf keranjang.
 /// Notifikasi SENGAJA tidak ikut: isinya peringatan yang dibuat
 /// otomatis di tiap perangkat dari datanya (datanya sendiri
 /// sudah tersinkron, jadi peringatannya muncul sendiri).
 class DataEkstra {
   DataEkstra({
-    this.tables = const [],
     this.promos = const [],
     this.expenses = const [],
     this.hutang = const [],
@@ -85,7 +84,6 @@ class DataEkstra {
     this.draft,
   });
 
-  final List<CafeTable> tables;
   final List<Promo> promos;
   final List<Pengeluaran> expenses;
   final List<Hutang> hutang;
@@ -96,10 +94,9 @@ class DataEkstra {
   final DesainStruk? struk;
   final DraftKasir? draft;
 
-  int get jumlah => tables.length + promos.length + expenses.length + hutang.length + mutasi.length + sesi.length + dapur.length + pemasukan.length;
+  int get jumlah => promos.length + expenses.length + hutang.length + mutasi.length + sesi.length + dapur.length + pemasukan.length;
 
   Map<String, dynamic> toJson() => {
-        'tables': [for (final t in tables) t.toJson()],
         'promos': [for (final p in promos) p.toJson()],
         'expenses': [for (final e in expenses) e.toJson()],
         'hutang': [for (final h in hutang) h.toJson()],
@@ -118,7 +115,6 @@ class DataEkstra {
   }
 
   factory DataEkstra.fromJson(Map<String, dynamic> j) => DataEkstra(
-        tables: _daftar(j, 'tables', CafeTable.fromJson),
         promos: _daftar(j, 'promos', Promo.fromJson),
         expenses: _daftar(j, 'expenses', Pengeluaran.fromJson),
         hutang: _daftar(j, 'hutang', Hutang.fromJson),
@@ -170,7 +166,6 @@ DataEkstra gabungEkstra({
   // jadi hasil gabungan diurutkan menurun menurut waktu.
   final mutasi = per('mutasi', lokal.mutasi, server.mutasi, (m) => m.id)..sort((a, b) => b.waktu.compareTo(a.waktu));
   return DataEkstra(
-    tables: per('tables', lokal.tables, server.tables, (t) => '${t.number}'),
     promos: per('promos', lokal.promos, server.promos, (p) => p.id),
     expenses: per('expenses', lokal.expenses, server.expenses, (e) => e.id),
     hutang: per('hutang', lokal.hutang, server.hutang, (h) => h.id),
@@ -186,7 +181,6 @@ DataEkstra gabungEkstra({
 /// Keanggotaan id data ekstra sesudah gabungan — dicatat shell
 /// sebagai dasar keputusan hantu pada sinkron berikutnya.
 Map<String, Set<String>> dikenalEkstra(DataEkstra g) => {
-      'x:tables': {for (final t in g.tables) '${t.number}'},
       'x:promos': {for (final p in g.promos) p.id},
       'x:expenses': {for (final e in g.expenses) e.id},
       'x:hutang': {for (final h in g.hutang) h.id},
@@ -597,7 +591,7 @@ Future<HasilSinkron> _kerjakanSinkron(
   // Cabang berpenanda hapus TIDAK dipulihkan.
   final cabangFinal = pulihkanCabangYatim(cabangTersaring, txGabung, terhapus: terhapusSet);
 
-  // ---------- DATA LAINNYA (v0.22.0): meja, promo,
+  // ---------- DATA LAINNYA (v0.22.0): promo,
   // pengeluaran, hutang, mutasi, sesi, dapur, desain struk &
   // draf keranjang — satu baris blob id 'extras' di tabel
   // pengaturan. Alurnya beda dari tabel utama: TARIK DULU,

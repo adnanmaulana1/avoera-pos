@@ -1,13 +1,12 @@
 // Tes v0.33.0 — jawaban atas 6 keluhan klien (diteruskan
 // Adnan 2026-12-05): cetak struk dari kasir, kirim printer
 // diperlambat, pratinjau = layout printer, lembar Tutup
-// Kasir transparan, Bebaskan Meja, catatan Sesi vs Beranda.
+// Kasir transparan, catatan Sesi vs Beranda.
 import 'dart:io';
 
 import 'package:avoera_pos/data.dart';
 import 'package:avoera_pos/ikon.dart';
 import 'package:avoera_pos/main.dart';
-import 'package:avoera_pos/screens/meja_screen.dart';
 import 'package:avoera_pos/screens/sesi_kasir_screen.dart';
 import 'package:avoera_pos/store.dart';
 import 'package:avoera_pos/struk.dart';
@@ -21,7 +20,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   // Font asli wajib dimuat: font bawaan tes terlalu lebar dan
-  // memicu overflow palsu di kartu meja & dialog.
+  // memicu overflow palsu di kartu & dialog.
   setUpAll(() async {
     const dir = '/home/hatch/tools/flutter/bin/cache/artifacts/material_fonts';
     final roboto = FontLoader('Roboto');
@@ -124,35 +123,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 700));
   });
 
-  testWidgets('Meja: Bebaskan Meja tampil untuk meja terisi & memanggil callback', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-    final meja2 = CafeTable(number: 2, capacity: 4, status: TableStatus.terisi, guestName: 'Pelanggan', openAmount: 36000, since: '19:02');
-    CafeTable? dibebaskan;
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: MejaScreen(
-          tables: [CafeTable(number: 1, capacity: 2, status: TableStatus.kosong), meja2],
-          selectedTable: meja2,
-          onSelect: (_) {},
-          onGoKasir: () {},
-          onBebaskan: (t) => dibebaskan = t,
-        ),
-      ),
-    ));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Bebaskan Meja supaya Kosong lagi'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Bebaskan Meja 2'), 200, scrollable: find.byType(Scrollable).first);
-    await tester.tap(find.text('Bebaskan Meja 2'));
-    await tester.pumpAndSettle();
-    expect(find.text('Bebaskan Meja 2?'), findsOneWidget);
-    await tester.tap(find.text('Bebaskan'));
-    await tester.pumpAndSettle();
-    expect(dibebaskan?.number, 2);
-    await tester.pump(const Duration(seconds: 5));
-  });
-
   test('transaksi: nama pelanggan bolak-balik JSON & tampil di struk', () {
     final tx = TxRecord(id: 'A-1', at: DateTime(2026, 12, 5, 8, 0), method: 'Tunai', items: 1, total: 10000, namaPelanggan: 'Budi');
     final lagi = TxRecord.fromJson(tx.toJson());
@@ -191,7 +161,7 @@ void main() {
     await tester.tap(find.descendant(of: find.byType(BottomSheet), matching: find.text('Bayar Sekarang')));
     await tester.pumpAndSettle();
     // Isi nama pelanggan "atas nama" (permintaan klien
-    // pengganti meja) — kolom nama adalah TextField pertama
+    // v0.33.0) — kolom nama adalah TextField pertama
     // di halaman Pembayaran.
     expect(find.text('Atas nama'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, 'Budi');

@@ -12,13 +12,9 @@ class KasirScreen extends StatefulWidget {
     super.key,
     required this.cart,
     required this.menus,
-    required this.selectedTable,
-    required this.tables,
     required this.servicePercent,
     required this.taxPercent,
-    required this.tablesEnabled,
     this.kitchenEnabled = true,
-    required this.onSelectTable,
     required this.onAdd,
     required this.onInc,
     required this.onDec,
@@ -39,16 +35,10 @@ class KasirScreen extends StatefulWidget {
 
   /// Daftar menu dari data tersimpan (bisa berubah lewat Kelola Menu).
   final List<MenuItem> menus;
-  final CafeTable? selectedTable;
-  final List<CafeTable> tables;
 
   /// Persen biaya dari Pengaturan — berlaku langsung di hitungan kasir.
   final int servicePercent;
   final int taxPercent;
-
-  /// Fitur meja dari Pengaturan. Mati → tombol Pilih Meja disembunyikan
-  /// (kedai tanpa meja tidak perlu memilih meja).
-  final bool tablesEnabled;
 
   /// Fitur dapur menyala? Menentukan bunyi dialog sesudah bayar:
   /// mati = tidak ada tiket, dialog TIDAK boleh mengaku pesanan
@@ -56,12 +46,11 @@ class KasirScreen extends StatefulWidget {
   /// mengaku diteruskan walau dapur mati — tiketnya memang tidak
   /// dibuat, tapi tulisannya berbohong).
   final bool kitchenEnabled;
-  final ValueChanged<CafeTable> onSelectTable;
   final void Function(MenuItem menu, String variant, int unitPrice, String note) onAdd;
   final ValueChanged<CartItem> onInc;
   final ValueChanged<CartItem> onDec;
   final ValueChanged<CartItem> onRemove;
-  final void Function(String paymentMethod, String tableLabel, String orderType, Promo? promo, {int tamu, String namaPelanggan, List<BagianBayar> bagian}) onCheckout;
+  final void Function(String paymentMethod, String orderType, Promo? promo, {int tamu, String namaPelanggan, List<BagianBayar> bagian}) onCheckout;
 
   /// Cetak struk transaksi yang BARU saja dibayar (v0.33.0,
   /// keluhan klien: di kasir tidak ada fitur cetak struk —
@@ -193,7 +182,6 @@ class _KasirScreenState extends State<KasirScreen> {
           ),
           child: _CartPanel(
             cart: widget.cart,
-            selectedTable: widget.selectedTable,
             orderType: _orderType,
             subtotal: _subtotal,
             service: _service,
@@ -221,10 +209,9 @@ class _KasirScreenState extends State<KasirScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          PageHeader(
+          const PageHeader(
             title: 'Kasir',
             subtitle: 'Ketuk menu untuk memilih varian. Ketuk + untuk tambah cepat.',
-            trailing: widget.tablesEnabled ? _tablePicker() : null,
           ),
           if (!widget.sesiTerbuka) ...[
             const SizedBox(height: AppSpacing.md),
@@ -267,17 +254,11 @@ class _KasirScreenState extends State<KasirScreen> {
                   ButtonSegment(value: 'Dine-in', label: Text('Dine-in')),
                   ButtonSegment(value: 'Bungkus', label: Text('Bungkus')),
                 ],
-                // Meja terpilih = selalu Dine-in (v0.37.0):
-                // tombol DIMATIKAN dan tampil Dine-in, supaya
-                // tidak ada lagi kesan "pilih Bungkus tapi
-                // jadinya Dine-in" (keluhan klien 2026-12-08).
-                selected: {widget.selectedTable != null ? 'Dine-in' : _orderType},
-                onSelectionChanged: widget.selectedTable != null
-                    ? null
-                    : (s) {
-                        setState(() => _orderType = s.first);
-                        widget.onJenisBerubah?.call(s.first);
-                      },
+                selected: {_orderType},
+                onSelectionChanged: (s) {
+                  setState(() => _orderType = s.first);
+                  widget.onJenisBerubah?.call(s.first);
+                },
               ),
             ],
           ),
@@ -316,34 +297,6 @@ class _KasirScreenState extends State<KasirScreen> {
                   ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _tablePicker() {
-    return PopupMenuButton<CafeTable>(
-      onSelected: widget.onSelectTable,
-      itemBuilder: (_) => widget.tables
-          .map((t) => PopupMenuItem(
-                value: t,
-                child: Text('Meja ${t.number} — ${t.status.label}'),
-              ))
-          .toList(),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
-        decoration: cardDecoration(),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Ikon.table_restaurant_outlined, size: 20, color: AppColors.accent),
-            const SizedBox(width: AppSpacing.sm),
-            Text(
-              widget.selectedTable == null ? 'Pilih Meja' : 'Meja ${widget.selectedTable!.number}',
-              style: AppText.body.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const Icon(Ikon.expand_more, size: 20),
-          ],
-        ),
       ),
     );
   }
@@ -397,7 +350,6 @@ class _KasirScreenState extends State<KasirScreen> {
               Expanded(
                 child: _CartPanel(
                   cart: widget.cart,
-                  selectedTable: widget.selectedTable,
                   orderType: _orderType,
                   subtotal: _subtotal,
                   service: _service,
@@ -583,8 +535,7 @@ class _KasirScreenState extends State<KasirScreen> {
           promoNama: _promoBerlaku?.nama ?? '',
           servicePercent: widget.servicePercent,
           taxPercent: widget.taxPercent,
-          jenisAwal: widget.selectedTable != null ? 'Dine-in' : _orderType,
-          labelMeja: widget.selectedTable != null ? 'Meja ${widget.selectedTable!.number}' : '',
+          jenisAwal: _orderType,
           items: widget.cart
               .map((c) => BarisBayar(
                     nama: c.menu.name,
@@ -601,23 +552,18 @@ class _KasirScreenState extends State<KasirScreen> {
     );
     if (hasilBayar == null || !context.mounted) return;
     final paidTotal = _grandTotal;
-    // Jenis final: meja terpilih selalu Dine-in; tanpa meja
-    // mengikuti pilihan TERAKHIR kasir — tombol di Kasir atau
-    // kartu jenis di halaman Pembayaran, keduanya sinkron
-    // (permintaan Adnan 2026-11-17): perubahan di Pembayaran
-    // ditulis kembali ke tombol Kasir untuk pesanan berikutnya.
-    final jenisFinal = widget.selectedTable != null ? 'Dine-in' : hasilBayar.jenis;
-    if (widget.selectedTable == null && jenisFinal != _orderType) {
+    // Jenis final mengikuti pilihan TERAKHIR kasir — tombol
+    // di Kasir atau kartu jenis di halaman Pembayaran,
+    // keduanya sinkron (permintaan Adnan 2026-11-17):
+    // perubahan di Pembayaran ditulis kembali ke tombol
+    // Kasir untuk pesanan berikutnya.
+    final jenisFinal = hasilBayar.jenis;
+    if (jenisFinal != _orderType) {
       setState(() => _orderType = jenisFinal);
       widget.onJenisBerubah?.call(jenisFinal);
     }
-    final tableLabel = widget.selectedTable != null
-        ? 'Meja ${widget.selectedTable!.number}'
-        : (jenisFinal == 'Bungkus' ? 'Bungkus' : 'Dine-in');
-    final orderTypeLabel = widget.selectedTable != null
-        ? 'Dine-in'
-        : (jenisFinal == 'Bungkus' ? 'Takeaway' : 'Dine-in');
-    widget.onCheckout(hasilBayar.metode, tableLabel, orderTypeLabel, _promoBerlaku, tamu: hasilBayar.tamu, namaPelanggan: hasilBayar.nama, bagian: hasilBayar.bagian);
+    final orderTypeLabel = jenisFinal == 'Bungkus' ? 'Takeaway' : 'Dine-in';
+    widget.onCheckout(hasilBayar.metode, orderTypeLabel, _promoBerlaku, tamu: hasilBayar.tamu, namaPelanggan: hasilBayar.nama, bagian: hasilBayar.bagian);
     // Promo sekali pakai per pesanan: kosongkan pilihan supaya
     // pelanggan berikutnya mulai dari harga normal.
     if (mounted) {
@@ -820,7 +766,6 @@ class _MenuCardState extends State<_MenuCard> {
 class _CartPanel extends StatelessWidget {
   const _CartPanel({
     required this.cart,
-    required this.selectedTable,
     required this.orderType,
     required this.subtotal,
     required this.service,
@@ -839,7 +784,6 @@ class _CartPanel extends StatelessWidget {
   });
 
   final List<CartItem> cart;
-  final CafeTable? selectedTable;
   final String orderType;
   final int subtotal, service, tax, grandTotal;
   final int servicePercent, taxPercent;
@@ -866,7 +810,7 @@ class _CartPanel extends StatelessWidget {
             children: [
               Expanded(child: Text('Pesanan', style: AppText.title.copyWith(fontWeight: FontWeight.w800))),
               StatusChip(
-                label: selectedTable == null ? orderType : 'Meja ${selectedTable!.number}',
+                label: orderType,
                 color: AppColors.accentDark,
               ),
             ],

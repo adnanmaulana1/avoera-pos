@@ -95,57 +95,6 @@ void main() {
     expect(find.text('Pajak (11%)'), findsOneWidget, reason: 'Panel kasir harus memakai pajak baru');
   });
 
-  testWidgets('Audit: Kelola Meja — tambah, ubah kapasitas, hapus, semua permanen', (tester) async {
-    await pumpWide(tester);
-    await kePengaturan(tester);
-    await tapKelola(tester, 'Kelola Meja');
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Tambah Meja'));
-    await tester.pumpAndSettle();
-    final kolom = inSheet(find.byType(TextField));
-    await tester.enterText(kolom.at(1), '3');
-    await tester.tap(inSheet(find.text('Simpan Meja')));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Meja 13'), 100, scrollable: find.byType(Scrollable).first);
-    expect(find.text('Meja 13'), findsOneWidget);
-    expect(find.text('3 kursi'), findsOneWidget);
-
-    Finder baris13() => find.ancestor(of: find.text('Meja 13'), matching: find.byType(AppCard));
-    Finder tombolUbah13() => find.descendant(of: baris13(), matching: find.byIcon(Ikon.edit_outlined));
-    // Pastikan tombol ubah terlihat PENUH — kalau cuma sepotong, ketukan
-    // bisa mendarat di kartu/bar bawah dan membuka sheet yang salah.
-    await tester.ensureVisible(tombolUbah13());
-    await tester.pumpAndSettle();
-    await tester.tap(tombolUbah13());
-    await tester.pumpAndSettle();
-    await tester.enterText(inSheet(find.byType(TextField)).at(1), '6');
-    await tester.ensureVisible(inSheet(find.text('Simpan Perubahan')));
-    await tester.pumpAndSettle();
-    await tester.tap(inSheet(find.text('Simpan Perubahan')));
-    await tester.pumpAndSettle();
-    expect(find.descendant(of: baris13(), matching: find.text('6 kursi')), findsOneWidget, reason: 'Kapasitas harus berubah jadi 6');
-
-    var data = await LocalStore.load();
-    expect(data.tables.where((t) => t.number == 13 && t.capacity == 6).length, 1, reason: 'Meja 13 tersimpan dengan kapasitas 6');
-
-    await tester.ensureVisible(tombolUbah13());
-    await tester.pumpAndSettle();
-    await tester.tap(tombolUbah13());
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(inSheet(find.text('Hapus')));
-    await tester.pumpAndSettle();
-    await tester.tap(inSheet(find.text('Hapus')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(PrimaryButton, 'Hapus'));
-    await tester.pumpAndSettle();
-    expect(find.text('Meja 13'), findsNothing, reason: 'Sesudah konfirmasi, meja harus hilang');
-    data = await LocalStore.load();
-    expect(data.tables.any((t) => t.number == 13), isFalse, reason: 'Hapus harus permanen');
-    // Siram timer dispose controller (500ms) supaya tidak menggantung di akhir tes.
-    await tester.pump(const Duration(milliseconds: 600));
-  });
-
   testWidgets('Audit: Kelola Stok — tambah bahan tampil di Stok + permanen', (tester) async {
     await pumpWide(tester);
     await kePengaturan(tester);
@@ -230,7 +179,7 @@ void main() {
     await tester.pumpAndSettle();
     // Sejak v0.25.0 nama studio tidak tampil lagi di aplikasi.
     expect(find.textContaining('Webtales'), findsNothing, reason: 'Nama studio tidak boleh tampil');
-    expect(find.descendant(of: find.byType(Dialog), matching: find.text('Versi 0.37.0')), findsOneWidget);
+    expect(find.descendant(of: find.byType(Dialog), matching: find.text('Versi 0.38.0')), findsOneWidget);
     await tester.tap(find.text('Tutup'));
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing, reason: 'Popup harus tertutup');

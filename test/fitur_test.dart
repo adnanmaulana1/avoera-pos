@@ -58,9 +58,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Layar Dapur'), 120, scrollable: scrollPengaturan());
     await tester.pumpAndSettle();
-    // Saklar kedua di seksi Fitur = Dapur (pertama = Meja).
+    // Seksi Fitur kini hanya berisi saklar Dapur.
     final saklarFitur = find.descendant(of: find.byType(PengaturanScreen), matching: find.byType(Switch));
-    await tester.tap(saklarFitur.at(1));
+    await tester.tap(saklarFitur.first);
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ListTile, 'Beranda'));
     await tester.pumpAndSettle();

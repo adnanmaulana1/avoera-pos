@@ -7,9 +7,8 @@ import 'struk.dart';
 
 /// Data aplikasi yang tersimpan permanen di perangkat.
 class AppData {
-  AppData({required this.menus, required this.tables, required this.ingredients, required this.settings, this.transactions = const [], this.notifications = const [], this.mutasi = const [], this.expenses = const [], this.hutang = const [], this.promos = const [], this.sesi = const [], this.dapur = const [], this.pemasukan = const []});
+  AppData({required this.menus, required this.ingredients, required this.settings, this.transactions = const [], this.notifications = const [], this.mutasi = const [], this.expenses = const [], this.hutang = const [], this.promos = const [], this.sesi = const [], this.dapur = const [], this.pemasukan = const []});
   final List<MenuItem> menus;
-  final List<CafeTable> tables;
   final List<Ingredient> ingredients;
   final AppSettings settings;
   final List<TxRecord> transactions;
@@ -30,7 +29,6 @@ class AppData {
 /// dan Pengaturan disimpan di sini dan dimuat lagi saat aplikasi dibuka.
 class LocalStore {
   static const _kMenus = 'avoera.menus.v1';
-  static const _kTables = 'avoera.tables.v1';
   static const _kIngredients = 'avoera.ingredients.v1';
   static const _kSettings = 'avoera.settings.v1';
   static const _kTx = 'avoera.tx.v1';
@@ -51,7 +49,6 @@ class LocalStore {
       final prefs = await SharedPreferences.getInstance();
       return AppData(
         menus: _decodeList(prefs.getString(_kMenus), MenuItem.fromJson) ?? seedMenus(),
-        tables: _decodeList(prefs.getString(_kTables), CafeTable.fromJson) ?? seedTables(),
         ingredients: _decodeList(prefs.getString(_kIngredients), Ingredient.fromJson) ?? seedIngredients(),
         settings: _decodeSettings(prefs.getString(_kSettings)),
         transactions: _decodeList(prefs.getString(_kTx), TxRecord.fromJson) ?? <TxRecord>[],
@@ -66,7 +63,7 @@ class LocalStore {
       );
     } catch (_) {
       // Penyimpanan tidak tersedia (mis. lingkungan tes) → data contoh.
-      return AppData(menus: seedMenus(), tables: seedTables(), ingredients: seedIngredients(), settings: AppSettings());
+      return AppData(menus: seedMenus(), ingredients: seedIngredients(), settings: AppSettings());
     }
   }
 
@@ -99,7 +96,6 @@ class LocalStore {
   }
 
   static Future<void> saveMenus(List<MenuItem> menus) => _save(_kMenus, menus.map((m) => m.toJson()).toList());
-  static Future<void> saveTables(List<CafeTable> tables) => _save(_kTables, tables.map((t) => t.toJson()).toList());
   static Future<void> saveIngredients(List<Ingredient> ings) => _save(_kIngredients, ings.map((i) => i.toJson()).toList());
   static Future<void> saveSettings(AppSettings settings) => _save(_kSettings, settings.toJson());
   static Future<void> saveTransactions(List<TxRecord> tx) => _save(_kTx, tx.map((t) => t.toJson()).toList());

@@ -6,7 +6,9 @@
 // - Bug "pilih Bungkus tetap jadi Dine-in": akar paling
 //   mungkin = meja terpilih mengunci jenis ke Dine-in tanpa
 //   kasir sadar. Kini tombol jenis di Kasir mati + tampil
-//   Dine-in selama meja terpilih.
+//   Dine-in selama meja terpilih. (Di v0.38.0 fitur Meja
+//   dihapus total — tesnya diganti: tombol jenis selalu
+//   aktif & bisa diganti.)
 // - Ada Hapus Semua Menu di Pengaturan (menu saja;
 //   transaksi/bahan/laporan utuh) buat klien yang mau
 //   mengisi ulang menu lengkap dengan resep.
@@ -82,33 +84,32 @@ void main() {
     expect(teksLama, isNot(contains('Jenis')));
   });
 
-  testWidgets('kasir: meja terpilih → tombol jenis mati & tampil Dine-in', (tester) async {
+  testWidgets('kasir: tombol jenis selalu aktif & bisa diganti', (tester) async {
     await tester.pumpWidget(MaterialApp(
       theme: buildTheme(),
       home: Scaffold(
         body: KasirScreen(
           cart: const [],
           menus: const [],
-          selectedTable: CafeTable(number: 3, capacity: 4, status: TableStatus.terisi),
-          tables: const [],
           servicePercent: 0,
           taxPercent: 0,
-          tablesEnabled: true,
           kitchenEnabled: false,
-          onSelectTable: (_) {},
           onAdd: (_, _, _, _) {},
           onInc: (_) {},
           onDec: (_) {},
           onRemove: (_) {},
-          onCheckout: (m, t, o, p, {int? tamu, String? namaPelanggan, List<BagianBayar>? bagian}) {},
+          onCheckout: (m, o, p, {int? tamu, String? namaPelanggan, List<BagianBayar>? bagian}) {},
           promos: const [],
         ),
       ),
     ));
     await tester.pump();
     final seg = tester.widget<SegmentedButton<String>>(find.byType(SegmentedButton<String>));
-    expect(seg.onSelectionChanged, isNull, reason: 'meja terpilih → jenis terkunci Dine-in, tombol harus mati');
+    expect(seg.onSelectionChanged, isNotNull, reason: 'fitur Meja dihapus (v0.38.0) → tombol jenis tidak pernah terkunci');
     expect(seg.selected, {'Dine-in'});
+    await tester.tap(find.text('Bungkus'));
+    await tester.pump();
+    expect(tester.widget<SegmentedButton<String>>(find.byType(SegmentedButton<String>)).selected, {'Bungkus'});
   });
 
   testWidgets('dialog Hapus Semua Menu: konfirmasi memanggil callback', (tester) async {

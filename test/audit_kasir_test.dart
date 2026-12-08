@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:avoera_pos/main.dart';
 import 'package:avoera_pos/screens/pembayaran_screen.dart';
-import 'package:avoera_pos/screens/pengaturan_screen.dart';
 import 'package:avoera_pos/store.dart';
 import 'package:avoera_pos/widgets.dart';
 import 'package:flutter/material.dart';
@@ -69,7 +68,7 @@ void main() {
   testWidgets('Audit: navigasi HP — menu utama di bawah, lainnya di sidebar geser', (tester) async {
     await pumpPhone(tester, keKasir: false);
     // Bar bawah 5 tombol: Beranda, Kasir, Produk, Dapur + Lainnya
-    // (Produk masuk bar pada v0.7.0; Meja pindah ke drawer).
+    // (Produk masuk bar pada v0.7.0).
     final bar = tester.widget<BarNavigasiBawah>(find.byType(BarNavigasiBawah));
     expect(bar.items.length, 5, reason: 'Bar bawah harus berisi Beranda, Kasir, Produk, Dapur, Lainnya');
     expect(find.descendant(of: find.byType(BarNavigasiBawah), matching: find.text('Produk')), findsOneWidget);
@@ -79,8 +78,10 @@ void main() {
     await tester.tap(find.descendant(of: find.byType(BarNavigasiBawah), matching: find.text('Lainnya')));
     await tester.pumpAndSettle();
     expect(find.descendant(of: find.byType(Drawer), matching: find.text('MENU LAINNYA')), findsOneWidget);
-    expect(find.descendant(of: find.byType(Drawer), matching: find.text('Meja')), findsOneWidget,
-        reason: 'Meja kini tinggal di drawer');
+    expect(find.descendant(of: find.byType(Drawer), matching: find.text('Laporan')), findsOneWidget,
+        reason: 'Laporan tinggal di drawer');
+    expect(find.descendant(of: find.byType(Drawer), matching: find.text('Meja')), findsNothing,
+        reason: 'Fitur Meja sudah dihapus total (v0.38.0)');
     await tester.tap(find.descendant(of: find.byType(Drawer), matching: find.text('Pengaturan')));
     await tester.pumpAndSettle();
     // v0.8.0: Usaha jadi kartu profil — nama usaha tampil di kartu itu.
@@ -137,57 +138,6 @@ void main() {
     final loaded = await LocalStore.load();
     expect(loaded.transactions.length, 1);
     expect(loaded.transactions.single.total, 36800);
-  });
-
-  testWidgets('Audit: fitur meja bisa dimatikan dari Pengaturan', (tester) async {
-    await pumpPhone(tester, keKasir: false);
-    Finder inBar(Finder inner) => find.descendant(of: find.byType(BarNavigasiBawah), matching: inner);
-    Finder inDrawer(Finder inner) => find.descendant(of: find.byType(Drawer), matching: inner);
-
-    // Awalnya Meja ada di drawer (sejak v0.7.0 bar bawah berisi
-    // Produk; Meja pindah ke sidebar geser).
-    await tester.tap(inBar(find.text('Lainnya')));
-    await tester.pumpAndSettle();
-    expect(inDrawer(find.text('Meja')), findsOneWidget, reason: 'Awalnya Meja ada di drawer');
-    await tester.tapAt(const Offset(370, 400));
-    await tester.pumpAndSettle();
-
-    // Ke Pengaturan lewat drawer, matikan saklar Manajemen Meja.
-    await tester.tap(inBar(find.text('Lainnya')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: find.byType(Drawer), matching: find.text('Pengaturan')));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Manajemen Meja'), 120, scrollable: find.descendant(of: find.byType(PengaturanScreen), matching: find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down)));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(Switch).first);
-    await tester.pumpAndSettle();
-    expect((await LocalStore.load()).settings.tablesEnabled, isFalse, reason: 'Saklar harus tersimpan');
-
-    // Drawer: Meja hilang total. Bar bawah: Dapur tetap ada.
-    // Kasir: tanpa Pilih Meja.
-    expect(inBar(find.text('Dapur')), findsOneWidget);
-    await tester.tap(inBar(find.text('Lainnya')));
-    await tester.pumpAndSettle();
-    expect(inDrawer(find.text('Meja')), findsNothing, reason: 'Meja harus hilang dari semua navigasi saat mati');
-    await tester.tapAt(const Offset(370, 400));
-    await tester.pumpAndSettle();
-    await tester.tap(inBar(find.text('Kasir')));
-    await tester.pumpAndSettle();
-    expect(find.text('Pilih Meja'), findsNothing, reason: 'Kasir tidak menawarkan meja saat fitur mati');
-
-    // Nyalakan lagi → Meja kembali ke drawer.
-    await tester.tap(inBar(find.text('Lainnya')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: find.byType(Drawer), matching: find.text('Pengaturan')));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Manajemen Meja'), 120, scrollable: find.descendant(of: find.byType(PengaturanScreen), matching: find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down)));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(Switch).first);
-    await tester.pumpAndSettle();
-    expect((await LocalStore.load()).settings.tablesEnabled, isTrue);
-    await tester.tap(inBar(find.text('Lainnya')));
-    await tester.pumpAndSettle();
-    expect(inDrawer(find.text('Meja')), findsOneWidget, reason: 'Meja kembali ke drawer saat fitur dinyalakan');
   });
 
   testWidgets('Audit: cari menu & filter kategori bekerja', (tester) async {
@@ -309,49 +259,6 @@ void main() {
     await tester.tap(find.text('Dapur').last);
     await tester.pumpAndSettle();
     expect(find.text('Caffe Latte'), findsWidgets, reason: 'Pesanan QRIS harus masuk tiket dapur');
-  });
-
-  testWidgets('Audit: pilih meja → bayar → kartu meja mencerminkan tagihan', (tester) async {
-    await pumpPhone(tester);
-    // Ke layar Meja lewat drawer (Meja tidak lagi di bar bawah).
-    await tester.tap(find.descendant(of: find.byType(BarNavigasiBawah), matching: find.text('Lainnya')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: find.byType(Drawer), matching: find.text('Meja')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('1'));
-    await tester.pumpAndSettle();
-    expect(find.text('Aktif: Meja 1'), findsOneWidget, reason: 'Ketukan kartu harus memilih meja');
-    // Tombolnya ada di bawah daftar meja — gulir sampai terlihat dulu.
-    await tester.scrollUntilVisible(find.text('Pakai Meja 1 & Buka Kasir'), 100, scrollable: find.byType(Scrollable).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Pakai Meja 1 & Buka Kasir'));
-    await tester.pumpAndSettle();
-    expect(find.text('Meja 1'), findsWidgets, reason: 'Kasir harus menunjukkan meja terpilih');
-
-    await tambahLewatKartu(tester, 'Paket Hemat Kopi + Roti');
-    await tester.tap(find.text('Lihat Keranjang'));
-    await tester.pumpAndSettle();
-    expect(inSheet(find.text('Meja 1')), findsOneWidget, reason: 'Chip keranjang harus Meja 1');
-    await tester.tap(inSheet(find.text('Bayar Sekarang')));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Uang pas'), 150, scrollable: find.descendant(of: find.byType(PembayaranScreen), matching: find.byType(Scrollable)).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Uang pas'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Proses Bayar'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Selesai'));
-    await tester.pumpAndSettle();
-
-    // Ke layar Meja lewat drawer (Meja tidak lagi di bar bawah).
-    await tester.tap(find.descendant(of: find.byType(BarNavigasiBawah), matching: find.text('Lainnya')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: find.byType(Drawer), matching: find.text('Meja')));
-    await tester.pumpAndSettle();
-    // Nama & nominal kini dua baris terpisah di kartu meja.
-    expect(find.text('Pelanggan'), findsOneWidget);
-    expect(find.text('Rp36.800'), findsOneWidget,
-        reason: 'Dulu kartu meja diam di Rp0 walau sudah pesan & bayar — itu bug');
   });
 
   testWidgets('Audit: dapur — majukan status sampai pesanan hilang', (tester) async {

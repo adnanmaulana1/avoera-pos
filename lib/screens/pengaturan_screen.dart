@@ -21,15 +21,11 @@ class PengaturanScreen extends StatelessWidget {
     required this.taxPercent,
     required this.onServicePercentChanged,
     required this.onTaxPercentChanged,
-    required this.tablesEnabled,
-    required this.onTablesEnabledChanged,
     required this.kitchenEnabled,
     required this.onKitchenEnabledChanged,
     required this.menuCount,
-    required this.tableCount,
     required this.ingredientCount,
     required this.onManageMenus,
-    required this.onManageTables,
     required this.onManageIngredients,
     required this.branches,
     required this.activeBranchId,
@@ -65,20 +61,14 @@ class PengaturanScreen extends StatelessWidget {
   final ValueChanged<int> onServicePercentChanged;
   final ValueChanged<int> onTaxPercentChanged;
 
-  /// Saklar fitur meja (tidak wajib — bisa dimatikan total).
-  final bool tablesEnabled;
-  final ValueChanged<bool> onTablesEnabledChanged;
-
   /// Saklar fitur dapur (tidak wajib — bisa dimatikan total).
   final bool kitchenEnabled;
   final ValueChanged<bool> onKitchenEnabledChanged;
 
   /// Jumlah data saat ini + pintu ke layar kelola (CRUD).
   final int menuCount;
-  final int tableCount;
   final int ingredientCount;
   final VoidCallback onManageMenus;
-  final VoidCallback onManageTables;
   final VoidCallback onManageIngredients;
 
   /// Multi-cabang & PIN kasir (v0.7.0). Profil usaha, PIN, dan
@@ -318,16 +308,6 @@ class PengaturanScreen extends StatelessWidget {
           child: Column(
             children: [
               _SettingSwitchRow(
-                icon: Ikon.table_restaurant_outlined,
-                label: 'Manajemen Meja',
-                subtitle: tablesEnabled
-                    ? 'Aktif — ada menu Meja dan pilihan meja di kasir.'
-                    : 'Mati — menu Meja disembunyikan, kasir tanpa meja.',
-                value: tablesEnabled,
-                onChanged: onTablesEnabledChanged,
-              ),
-              const Divider(height: 1, indent: 68),
-              _SettingSwitchRow(
                 icon: Ikon.soup_kitchen_outlined,
                 label: 'Layar Dapur',
                 subtitle: kitchenEnabled
@@ -352,16 +332,6 @@ class PengaturanScreen extends StatelessWidget {
                 value: '$menuCount menu',
                 onTap: onManageMenus,
               ),
-              // Kelola Meja ikut sembunyi saat fitur meja mati.
-              if (tablesEnabled) ...[
-                const Divider(height: 1, indent: 68),
-                _SettingRow(
-                  icon: Ikon.table_restaurant_outlined,
-                  label: 'Kelola Meja',
-                  value: '$tableCount meja',
-                  onTap: onManageTables,
-                ),
-              ],
               const Divider(height: 1, indent: 68),
               _SettingRow(
                 icon: Ikon.inventory_2_outlined,
@@ -642,7 +612,7 @@ class PengaturanScreen extends StatelessWidget {
 }
 
 /// Baris pengaturan dengan saklar on/off (untuk fitur opsional
-/// seperti Manajemen Meja).
+/// seperti Layar Dapur).
 class _SettingSwitchRow extends StatelessWidget {
   const _SettingSwitchRow({
     required this.icon,
@@ -759,7 +729,7 @@ void showAppInfoDialog(BuildContext context) {
             StatusChip(label: 'Versi $appVersion', color: AppColors.accentDark),
             const SizedBox(height: AppSpacing.md),
             Text(
-              'Aplikasi kasir untuk resto, cafe, dan kedai kopi.\nKelola pesanan, meja, dapur, stok, dan laporan dalam satu tempat.',
+              'Aplikasi kasir untuk resto, cafe, dan kedai kopi.\nKelola pesanan, dapur, stok, dan laporan dalam satu tempat.',
               textAlign: TextAlign.center,
               style: AppText.small.copyWith(color: AppColors.muted),
             ),
