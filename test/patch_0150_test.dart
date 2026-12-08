@@ -338,12 +338,9 @@ void main() {
       final desain = DesainStruk(teksHeader: 'Bikin Harimu Lebih Segar!', teksTambahan: 'WiFi: AvoreaGuest');
       final baris = susunStruk(tx: txStruk(), desain: desain, namaUsaha: 'Avoera Cafe & Resto', alamat: 'Jl. Poros No. 1', telepon: '0812-3456', branchName: 'Cabang Utama');
       final teks = strukKeTeks(baris, desain.lebarKarakter);
-      // Sejak v0.33.0 teks struk meniru layout printer
-      // persis: nama tercetak BESAR (huruf dobel lebar), jadi
-      // pada kertas 58mm nama 19 huruf dibungkus dua baris —
-      // memang begitu hasil cetak aslinya.
-      expect(teks, contains('Avoera Cafe &'));
-      expect(teks, contains('Resto'));
+      // Sejak v0.39.0 nama usaha huruf biasa tebal (bukan
+      // besar) — muat sebaris penuh, struk lebih rapi.
+      expect(teks, contains('Avoera Cafe & Resto'));
       expect(teks, contains('Bikin Harimu Lebih Segar!'));
       expect(teks, contains('Jumlah tamu'));
       expect(teks, contains('TOTAL'));

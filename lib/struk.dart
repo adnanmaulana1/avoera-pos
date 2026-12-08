@@ -130,7 +130,12 @@ List<BarisStruk> susunStruk({
   required String branchName,
 }) {
   final b = <BarisStruk>[];
-  b.add(BarisStruk.teks(namaUsaha.isEmpty ? 'AVOREA POS' : namaUsaha, rata: RataStruk.tengah, tebal: true, besar: true));
+  // Nama usaha huruf BIASA tebal (v0.39.0, kata Adnan
+  // "rapikan tampilannya"): huruf besar membuatnya patah
+  // dua baris dan struk kelihatan tidak beraturan; huruf
+  // biasa muat sebaris dan jauh lebih rapi. TOTAL tetap
+  // besar — angka yang memang harus menonjol.
+  b.add(BarisStruk.teks(namaUsaha.isEmpty ? 'AVOREA POS' : namaUsaha, rata: RataStruk.tengah, tebal: true));
   if (desain.teksHeader.isNotEmpty) b.add(BarisStruk.teks(desain.teksHeader, rata: RataStruk.tengah));
   if (desain.tampilAlamat && alamat.isNotEmpty) b.add(BarisStruk.teks(alamat, rata: RataStruk.tengah));
   if (desain.tampilTelepon && telepon.isNotEmpty) b.add(BarisStruk.teks('Telp $telepon', rata: RataStruk.tengah));
