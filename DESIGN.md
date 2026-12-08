@@ -546,6 +546,12 @@ untuk hasil akhir.
 - **Pengaman anti-timpa di `_finish`**: keputusan diambil dari daftar TERKINI saat tombol ditekan — bila isinya > 1, daftar tidak pernah diganti; sinkron yang mendarat di tengah wizard (didUpdateWidget membuang pilihan yang sudah tidak sah) ikut aman.
 - Nama usaha tetap terisi dari awan dan boleh diubah; PIN tetap dibuat baru per perangkat (PIN tidak pernah sinkron). Tes baru patch_0210 (4): mode pilih tampil, mode pilih selesai (cabang utuh, aktif berpindah), sinkron mendarat di tengah wizard, mode buat tidak berubah.
 
+## v0.37.0 (2026-12-08) — Jenis pesanan di struk + kunci meja diperjelas + Hapus Semua Menu
+- **Laporan klien (grup CUST APK KASIR):** (1) Dine-in/Bungkus diminta tampil di struk supaya gampang dicek saat pesanan selesai; (2) "pilih Bungkus tetap jadi Dine-in"; (3) klien mau reset menu lalu mengisi ulang lengkap dengan resep.
+- **Jenis kini tersimpan** sebagai `TxRecord.jenis` ('Dine-in'/'Bungkus', ikut sinkron), tercetak di struk (baris "Jenis"), tampil di Detail Transaksi; tiket dapur menampilkan 'Bungkus' (bukan 'Takeaway').
+- **Akar "pilih Bungkus jadi Dine-in":** meja terpilih memang mengunci jenis ke Dine-in (by design), tapi tombol jenis di Kasir tetap bisa ditekan dan menampilkan Bungkus — kasir tertipu. Kini selama meja terpilih tombolnya MATI dan tampil Dine-in.
+- **Hapus Semua Menu** di Pengaturan → Zona Berbahaya: hanya menu+resep (ikut sinkron); transaksi, bahan, laporan UTUH. Sengaja dibuat supaya klien tidak memakai Reset Semua Data untuk keperluan ini (itu menghapus riwayat penjualan juga).
+
 ## v0.36.0 (2026-12-06) — Kembalian dibuat sangat kelihatan
 - **Kata Adnan:** tampilan kembalian di-improve supaya lebih kelihatan. Di Pembayaran, kotak kembalian lama (teks kecil di latar emerald muda) jadi **pita emerald penuh**: label "Kembalian" + angka 26px putih tebal, kanan "Diterima" + nominalnya. Di **dialog Pembayaran Berhasil** ada pita yang sama (28px) bila kembalian > 0 — momen kasir menyerahkan uang kembali. `HasilBayar` kini membawa `kembalian` dari Pembayaran ke dialog.
 

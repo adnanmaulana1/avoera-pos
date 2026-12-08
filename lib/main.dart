@@ -850,6 +850,23 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _jadwalkanSinkron();
   }
 
+  /// Hapus SEMUA menu saja (v0.37.0, permintaan klien yang
+  /// mau mengisi ulang menu lengkap dengan resep): transaksi,
+  /// bahan, dan laporan TIDAK ikut terhapus — beda dengan
+  /// Reset Total. Ikut sinkron, jadi menu di perangkat lain
+  /// ikut hilang.
+  void _hapusSemuaMenu() {
+    setState(() {
+      _menus = [];
+      _cart.clear();
+    });
+    _simpanDraft();
+    LocalStore.saveMenus(_menus);
+    _tandaiKotor('menus');
+    _jadwalkanSinkron();
+    if (mounted) tampilToast(context, 'Semua menu dihapus. Transaksi dan laporan tetap aman.', icon: Ikon.delete_outline);
+  }
+
   void _deleteMenu(MenuItem m) {
     setState(() {
       _menus.remove(m);
@@ -2329,6 +2346,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         tamu: tamu,
         namaPelanggan: namaPelanggan,
         bagianBayar: bagian,
+        // Jenis untuk struk & riwayat (v0.37.0): orderType
+        // dapur memakai 'Takeaway', tampilan memakai
+        // 'Bungkus'.
+        jenis: orderType == 'Takeaway' ? 'Bungkus' : 'Dine-in',
         branchId: _settings.activeBranchId,
         uuid: 'u${DateTime.now().millisecondsSinceEpoch}-$_orderCounter',
         // Rincian item disimpan sejak v0.10.6 supaya halaman
@@ -2696,6 +2717,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         statusPrinter: _desainStruk.printerSiap ? (_desainStruk.namaPrinter.isEmpty ? 'Terhubung' : _desainStruk.namaPrinter) : 'Belum diatur',
         onOpenStruk: _openDesainStruk,
         onResetTotal: _resetTotal,
+        onHapusSemuaMenu: _hapusSemuaMenu,
       ),
       // Menu khusus HPP & Margin (v0.26.0): halaman utama
       // kesembilan — masuk sidebar tablet & drawer HP lewat

@@ -54,6 +54,7 @@ class PengaturanScreen extends StatelessWidget {
     this.statusPrinter = 'Belum diatur',
     this.onOpenStruk,
     this.onResetTotal,
+    this.onHapusSemuaMenu,
   });
 
   final String businessName;
@@ -140,6 +141,10 @@ class PengaturanScreen extends StatelessWidget {
   /// diubah). Null (callback) = bagian Zona Berbahaya tidak
   /// ditampilkan.
   final Future<String?> Function()? onResetTotal;
+
+  /// Hapus Semua Menu saja (v0.37.0): menu & resep hilang,
+  /// transaksi/bahan/laporan utuh. Beda dengan Reset Total.
+  final void Function()? onHapusSemuaMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -482,10 +487,46 @@ class PengaturanScreen extends StatelessWidget {
             ),
           ),
         ],
-        if (onResetTotal != null) ...[
+        if (onResetTotal != null || onHapusSemuaMenu != null) ...[
           const SizedBox(height: AppSpacing.xl),
           const SectionTitle('Zona Berbahaya'),
           const SizedBox(height: AppSpacing.sm),
+          if (onHapusSemuaMenu != null) ...[
+            AppCard(
+              padding: EdgeInsets.zero,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                onTap: () => showHapusSemuaMenuDialog(context, onKonfirmasi: onHapusSemuaMenu!),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.md),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(color: AppColors.danger.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(AppRadius.sm)),
+                        child: Icon(Ikon.delete_outline, size: 20, color: AppColors.danger),
+                      ),
+                      const SizedBox(width: AppSpacing.lg),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Hapus Semua Menu', style: AppText.body.copyWith(fontWeight: FontWeight.w600, color: AppColors.danger)),
+                            Text(
+                              'Hapus semua menu dan resepnya saja, buat mengisi ulang dari awal. Transaksi, bahan, dan laporan TIDAK ikut terhapus.',
+                              style: AppText.caption.copyWith(color: AppColors.muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+          ],
           AppCard(
             padding: EdgeInsets.zero,
             child: InkWell(
@@ -766,6 +807,35 @@ Future<bool> showHapusCabangDialog(BuildContext context, {required Branch cabang
 /// bisa dibatalkan. [onKonfirmasi] mengembalikan null bila
 /// reset berhasil (dialog tertutup), atau pesan galat yang
 /// ditampilkan di dialog (data HP tidak berubah).
+/// Dialog Hapus Semua Menu (v0.37.0): konfirmasi biasa
+/// (tanpa ketik ulang) — akibatnya jauh lebih ringan dari
+/// Reset Total dan tertulis jelas di isi dialog.
+Future<void> showHapusSemuaMenuDialog(
+  BuildContext context, {
+  required void Function() onKonfirmasi,
+}) async {
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Hapus Semua Menu?'),
+      content: Text(
+        'Semua menu beserta resepnya terhapus, termasuk di perangkat lain sesudah sinkron. Bahan, transaksi, dan laporan TIDAK ikut terhapus. Sesudah ini menu diisi ulang dari awal lewat halaman Produk.',
+        style: AppText.small,
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+        TextButton(
+          onPressed: () {
+            Navigator.pop(ctx);
+            onKonfirmasi();
+          },
+          child: Text('Hapus Menu', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w700)),
+        ),
+      ],
+    ),
+  );
+}
+
 Future<void> showResetTotalDialog(
   BuildContext context, {
   required Future<String?> Function() onKonfirmasi,

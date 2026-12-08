@@ -143,6 +143,9 @@ List<BarisStruk> susunStruk({
   for (final bagian in tx.bagianBayar) {
     if (bagian.jumlah > 0) b.add(BarisStruk.pasangan('  ${bagian.metode}', rupiah(bagian.jumlah)));
   }
+  // Jenis pesanan di struk (v0.37.0, permintaan klien:
+  // gampang dicek saat pesanan selesai dibuat).
+  if (tx.jenis.isNotEmpty) b.add(BarisStruk.pasangan('Jenis', tx.jenis));
   if (tx.namaPelanggan.isNotEmpty) b.add(BarisStruk.pasangan('Atas nama', tx.namaPelanggan));
   if (desain.tampilTamu && tx.tamu > 0) b.add(BarisStruk.pasangan('Jumlah tamu', '${tx.tamu} orang'));
   b.add(const BarisStruk.pemisah());

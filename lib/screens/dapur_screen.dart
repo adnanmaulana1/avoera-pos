@@ -153,7 +153,9 @@ class _OrderCard extends StatelessWidget {
           if (order.orderType != 'Dine-in')
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.xs),
-              child: Text(order.orderType, style: AppText.small.copyWith(color: AppColors.muted)),
+              // 'Takeaway' ditampilkan 'Bungkus' (v0.37.0) —
+              // satu istilah di semua permukaan.
+              child: Text(order.orderType == 'Takeaway' ? 'Bungkus' : order.orderType, style: AppText.small.copyWith(color: AppColors.muted)),
             ),
           const Divider(),
           for (final line in order.lines)

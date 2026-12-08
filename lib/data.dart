@@ -4,13 +4,13 @@ import 'package:avoera_pos/ikon.dart';
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.36.0';
+const appVersion = '0.37.0';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 82;
+const appBuild = 83;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -932,6 +932,7 @@ class TxRecord {
     this.tamu = 0,
     this.namaPelanggan = '',
     this.bagianBayar = const [],
+    this.jenis = '',
   });
   final String id;
 
@@ -983,6 +984,7 @@ class TxRecord {
         tamu: tamu,
         namaPelanggan: namaPelanggan,
         bagianBayar: bagianBayar,
+        jenis: jenis,
       );
 
   /// Diskon promo yang dipakai pada transaksi ini (Rp, 0 =
@@ -1011,6 +1013,12 @@ class TxRecord {
   /// semua transaksi sebelum fitur ini.
   final List<BagianBayar> bagianBayar;
 
+  /// Jenis pesanan: 'Dine-in' | 'Bungkus' (v0.37.0,
+  /// permintaan klien: jenis tampil di struk supaya gampang
+  /// dicek saat pesanan selesai). '' untuk transaksi lama
+  /// sebelum kolom ini ada.
+  final String jenis;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'total': total,
@@ -1029,6 +1037,7 @@ class TxRecord {
         'tamu': tamu,
         'namaPelanggan': namaPelanggan,
         'bagianBayar': bagianBayar.map((b) => b.toJson()).toList(),
+        'jenis': jenis,
       };
 
   factory TxRecord.fromJson(Map<String, dynamic> j) => TxRecord(
@@ -1053,6 +1062,7 @@ class TxRecord {
         bagianBayar: (j['bagianBayar'] as List<dynamic>? ?? const [])
             .map((e) => BagianBayar.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList(),
+        jenis: j['jenis'] as String? ?? '',
       );
 }
 

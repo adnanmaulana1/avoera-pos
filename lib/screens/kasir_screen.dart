@@ -267,11 +267,17 @@ class _KasirScreenState extends State<KasirScreen> {
                   ButtonSegment(value: 'Dine-in', label: Text('Dine-in')),
                   ButtonSegment(value: 'Bungkus', label: Text('Bungkus')),
                 ],
-                selected: {_orderType},
-                onSelectionChanged: (s) {
-                  setState(() => _orderType = s.first);
-                  widget.onJenisBerubah?.call(s.first);
-                },
+                // Meja terpilih = selalu Dine-in (v0.37.0):
+                // tombol DIMATIKAN dan tampil Dine-in, supaya
+                // tidak ada lagi kesan "pilih Bungkus tapi
+                // jadinya Dine-in" (keluhan klien 2026-12-08).
+                selected: {widget.selectedTable != null ? 'Dine-in' : _orderType},
+                onSelectionChanged: widget.selectedTable != null
+                    ? null
+                    : (s) {
+                        setState(() => _orderType = s.first);
+                        widget.onJenisBerubah?.call(s.first);
+                      },
               ),
             ],
           ),
