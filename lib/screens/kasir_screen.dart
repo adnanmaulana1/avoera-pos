@@ -23,6 +23,7 @@ class KasirScreen extends StatefulWidget {
     this.promos = const [],
     this.sesiTerbuka = true,
     this.onBukaKasir,
+    this.onTutupKasir,
     this.jenisAwal,
     this.promoIdAwal,
     this.onJenisBerubah,
@@ -70,6 +71,12 @@ class KasirScreen extends StatefulWidget {
   /// supaya konstruksi lama (tes) tidak berubah.
   final bool sesiTerbuka;
   final VoidCallback? onBukaKasir;
+
+  /// Tombol "Tutup Kasir" di kepala halaman (v0.42.0,
+  /// permintaan Adnan): kasir tidak perlu lagi membuka
+  /// halaman Sesi Kasir hanya untuk menutup sesi. Null =
+  /// tombol tidak tampil. Hanya tampil saat sesi terbuka.
+  final VoidCallback? onTutupKasir;
 
   /// Draf kasir tersimpan (v0.16.0): jenis + promo dari sesi
   /// aplikasi sebelumnya, dikirim induk sesudah data selesai
@@ -209,9 +216,16 @@ class _KasirScreenState extends State<KasirScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const PageHeader(
+          PageHeader(
             title: 'Kasir',
             subtitle: 'Ketuk menu untuk memilih varian. Ketuk + untuk tambah cepat.',
+            trailing: widget.sesiTerbuka && widget.onTutupKasir != null
+                ? OutlinedButton.icon(
+                    onPressed: widget.onTutupKasir,
+                    icon: const Icon(Ikon.lock_outlined, size: 18),
+                    label: const Text('Tutup Kasir'),
+                  )
+                : null,
           ),
           if (!widget.sesiTerbuka) ...[
             const SizedBox(height: AppSpacing.md),

@@ -1385,6 +1385,20 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _extraBerubah();
   }
 
+  /// Tombol Tutup Kasir langsung dari halaman Kasir
+  /// (v0.42.0): lembar yang sama dengan di halaman Sesi
+  /// Kasir, tanpa kasir harus pindah halaman dulu.
+  void _tutupKasirDariKasir() {
+    final s = _sesiTerbuka;
+    if (s == null) return;
+    showTutupKasirSheet(
+      context,
+      sesi: s,
+      ringkasan: ringkasSesi(sesi: s, transactions: _transactions, expenses: _expenses),
+      onTutup: _tutupSesi,
+    );
+  }
+
   void _openSesiKasir() => Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => SesiKasirScreen(
@@ -2570,6 +2584,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onCetakStrukTerakhir: _cetakStrukTerakhir,
         sesiTerbuka: _sesiTerbuka != null,
         onBukaKasir: _openSesiKasir,
+        onTutupKasir: _tutupKasirDariKasir,
         promos: _promos,
         // Draf kasir (v0.16.0): nilai awal hanya dikirim
         // sesudah data selesai dimuat (_ready) supaya layar

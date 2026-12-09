@@ -546,6 +546,10 @@ untuk hasil akhir.
 - **Pengaman anti-timpa di `_finish`**: keputusan diambil dari daftar TERKINI saat tombol ditekan — bila isinya > 1, daftar tidak pernah diganti; sinkron yang mendarat di tengah wizard (didUpdateWidget membuang pilihan yang sudah tidak sah) ikut aman.
 - Nama usaha tetap terisi dari awan dan boleh diubah; PIN tetap dibuat baru per perangkat (PIN tidak pernah sinkron). Tes baru patch_0210 (4): mode pilih tampil, mode pilih selesai (cabang utuh, aktif berpindah), sinkron mendarat di tengah wizard, mode buat tidak berubah.
 
+## v0.42.0 (2026-12-09) — Tombol Tutup Kasir di halaman Kasir
+- **Permintaan Adnan** (mengirim tangkapan layar halaman Kasir): buatkan tombol Tutup Kasir. Sebelumnya menutup sesi hanya bisa dari halaman Sesi Kasir (lewat Lainnya) — jauh dari tempat kasir bekerja.
+- **Isi:** tombol "Tutup Kasir" (garis tepi, ikon kunci) di kepala halaman Kasir, tampil hanya saat sesi terbuka; mengetuknya membuka lembar Tutup Kasir yang sama persis (ringkasan sesi + hitung fisik + selisih langsung) lewat callback shell `onTutupKasir`. Saat sesi tertutup tombol hilang dan pita "Kasir belum dibuka" + tombol Buka yang tampil seperti biasa.
+
 ## v0.41.0 (2026-12-09) — Perbaikan bug sinkron: edit data ekstra & tutup kasir tertimpa server
 - **Keluhan klien:** edit Pengeluaran/Pemasukan tidak tersimpan ("tetap di inputan awal") dan Tutup Kasir tidak bisa. **Satu akar untuk keduanya:** gabungan data ekstra di sync.dart selalu SERVER MENANG per id, dan alur ekstra adalah tarik-dulu-baru-gabung (beda dengan menu/transaksi yang diunggah dulu). Edit lokal — termasuk menutup sesi kasir, karena sesi adalah data ekstra — selalu tertimpa salinan lama dari server pada sinkron berikutnya.
 - **Obat:** shell menyimpan potret hasil gabungan ekstra terakhir (`ekstraSnapshot` di meta sinkron); sebelum sinkron, `ekstraKotorDariSnapshot` menandai id yang berubah lokal; di `gabungEkstra`, id kotor menang atas server. Id bersih tetap server-menang (edit dari perangkat lain tetap masuk), aturan hantu untuk hapus tidak berubah.
