@@ -305,6 +305,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   bool _strukKotor = false;
   bool _draftKotor = false;
 
+  /// Potret data ekstra hasil sinkron terakhir yang berhasil
+  /// (v0.41.0): dasar menentukan id mana yang berubah LOKAL
+  /// sejak itu (lihat ekstraKotorDariSnapshot di sync.dart).
+  /// Tanpa ini, edit pengeluaran/pemasukan & tutup sesi selalu
+  /// tertimpa salinan server saat gabungan.
+  DataEkstra? _ekstraSnapshot;
+
   /// Sudah pernah ada sinkron yang tuntas (berhasil/gagal)
   /// selama aplikasi berjalan — dipakai wizard awal untuk
   /// memutuskan perlu menunggu sinkron atau tidak.
@@ -480,6 +487,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       }
       _strukKotor = meta['strukKotor'] as bool? ?? false;
       _draftKotor = meta['draftKotor'] as bool? ?? false;
+      final snap = meta['ekstraSnapshot'];
+      if (snap is Map) _ekstraSnapshot = DataEkstra.fromJson(snap.cast<String, dynamic>());
       _penandaSinkron.value++;
     }
     widget.onModeTema(_settings.modeTema, false);
@@ -772,6 +781,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       'dikenal': {for (final e in _dikenal.entries) e.key: e.value.toList()},
       'strukKotor': _strukKotor,
       'draftKotor': _draftKotor,
+      if (_ekstraSnapshot != null) 'ekstraSnapshot': _ekstraSnapshot!.toJson(),
     });
   }
 
@@ -1851,6 +1861,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         _laporanSinkron = [];
         _strukKotor = false;
         _draftKotor = false;
+        _ekstraSnapshot = null;
         _pernahSinkron = false;
         for (final k in _kotor.keys) {
           _kotor[k] = 0;
@@ -1917,6 +1928,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         selesai.completeError(TimeoutException('Sinkron melewati batas 25 detik'));
       }
     });
+    final ekstraLokal = DataEkstra(
+      promos: _promos,
+      expenses: _expenses,
+      hutang: _hutang,
+      mutasi: _mutasi,
+      sesi: _sesi,
+      dapur: _kitchen,
+      pemasukan: _pemasukan,
+      struk: _desainStruk,
+      draft: _draftSekarang,
+    );
     sinkronkanSupabase(
       settings: _settings,
       menus: _menus,
@@ -1925,19 +1947,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       transactions: _transactions,
       perbaruiSemua: perbaruiSemua,
       dikenal: _dikenal,
-      extras: DataEkstra(
-        promos: _promos,
-        expenses: _expenses,
-        hutang: _hutang,
-        mutasi: _mutasi,
-        sesi: _sesi,
-        dapur: _kitchen,
-        pemasukan: _pemasukan,
-        struk: _desainStruk,
-        draft: _draftSekarang,
-      ),
+      extras: ekstraLokal,
       strukKotor: _strukKotor,
       draftKotor: _draftKotor,
+      ekstraKotor: ekstraKotorDariSnapshot(lokal: ekstraLokal, snapshot: _ekstraSnapshot ?? DataEkstra()),
     ).then((h) {
       _syncTimeoutTimer?.cancel();
       if (!selesai.isCompleted) selesai.complete(h);
@@ -2080,6 +2093,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         if (hasil.rincian.any((r) => r.kunci == 'extras' && r.berhasil)) {
           _strukKotor = false;
           _draftKotor = false;
+          // Potret baru (v0.41.0): hasil gabungan yang baru
+          // diterapkan = dasar kotor sinkron berikutnya.
+          _ekstraSnapshot = hasil.extras;
         }
       }
       _simpanMetaSinkron();

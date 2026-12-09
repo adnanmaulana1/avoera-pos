@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:supabase/supabase.dart';
 
 import 'data.dart';
@@ -142,13 +144,22 @@ DataEkstra gabungEkstra({
   required Map<String, Set<String>> dikenal,
   required bool strukKotor,
   required bool draftKotor,
+  Map<String, Set<String>> kotor = const {},
 }) {
   List<T> per<T>(String sub, List<T> lo, List<T> sv, String Function(T) idOf) {
+    // Id yang BERUBAH di perangkat ini sejak sinkron terakhir
+    // (v0.41.0): lokal yang menang. Tanpa pengecualian ini,
+    // server selalu menang per id dan EDIT lokal (ubah
+    // pengeluaran/pemasukan, tutup sesi kasir) selalu
+    // tertimpa salinan lama dari server — bug yang dilaporkan
+    // klien 2026-12-09: "edit tidak tersimpan" dan "tutup
+    // kasir tidak bisa" (sesi adalah data ekstra juga).
+    final kotorSub = kotor['x:$sub'] ?? const <String>{};
     final hasil = <T>[...lo];
     for (final s in sv) {
       final i = hasil.indexWhere((e) => idOf(e) == idOf(s));
       if (i >= 0) {
-        hasil[i] = s;
+        if (!kotorSub.contains(idOf(s))) hasil[i] = s;
       } else {
         hasil.add(s);
       }
@@ -176,6 +187,32 @@ DataEkstra gabungEkstra({
     struk: strukKotor ? (lokal.struk ?? server.struk) : (server.struk ?? lokal.struk),
     draft: draftKotor ? (lokal.draft ?? server.draft) : (server.draft ?? lokal.draft),
   );
+}
+
+/// Id data ekstra yang BERUBAH di perangkat ini sejak
+/// sinkron terakhir (v0.41.0): bandingkan [lokal] dengan
+/// [snapshot] — hasil gabungan yang diterapkan pada sinkron
+/// terakhir yang berhasil. Id baru dan id yang isinya beda
+/// dianggap kotor. Kunci memakai bentuk 'x:<sub>' seperti
+/// [dikenalEkstra].
+Map<String, Set<String>> ekstraKotorDariSnapshot({required DataEkstra lokal, required DataEkstra snapshot}) {
+  Set<String> per<T>(List<T> lo, List<T> sv, String Function(T) idOf, Map<String, dynamic> Function(T) jsonOf) {
+    final petaSnapshot = {for (final e in sv) idOf(e): jsonEncode(jsonOf(e))};
+    return {
+      for (final e in lo)
+        if (petaSnapshot[idOf(e)] != jsonEncode(jsonOf(e))) idOf(e),
+    };
+  }
+
+  return {
+    'x:promos': per(lokal.promos, snapshot.promos, (p) => p.id, (p) => p.toJson()),
+    'x:expenses': per(lokal.expenses, snapshot.expenses, (e) => e.id, (e) => e.toJson()),
+    'x:hutang': per(lokal.hutang, snapshot.hutang, (h) => h.id, (h) => h.toJson()),
+    'x:mutasi': per(lokal.mutasi, snapshot.mutasi, (m) => m.id, (m) => m.toJson()),
+    'x:sesi': per(lokal.sesi, snapshot.sesi, (s) => s.id, (s) => s.toJson()),
+    'x:dapur': per(lokal.dapur, snapshot.dapur, (d) => d.id, (d) => d.toJson()),
+    'x:pemasukan': per(lokal.pemasukan, snapshot.pemasukan, (p) => p.id, (p) => p.toJson()),
+  };
 }
 
 /// Keanggotaan id data ekstra sesudah gabungan — dicatat shell
@@ -372,6 +409,7 @@ Future<HasilSinkron> sinkronkanSupabase({
   DataEkstra? extras,
   bool strukKotor = false,
   bool draftKotor = false,
+  Map<String, Set<String>> ekstraKotor = const {},
 }) async {
   final kode = settings.businessKey.trim();
   // Jaring pengaman kedua (selain pembersihan saat disimpan):
@@ -404,6 +442,7 @@ Future<HasilSinkron> sinkronkanSupabase({
       extras: extras,
       strukKotor: strukKotor,
       draftKotor: draftKotor,
+      ekstraKotor: ekstraKotor,
     );
   } finally {
     // WAJIB dibuang: SupabaseClient menyalakan timer auto-refresh
@@ -426,6 +465,7 @@ Future<HasilSinkron> _kerjakanSinkron(
   DataEkstra? extras,
   bool strukKotor = false,
   bool draftKotor = false,
+  Map<String, Set<String>> ekstraKotor = const {},
 }) async {
   final sekarang = DateTime.now().toUtc().toIso8601String();
   final rincian = <String, StatusTabel>{};
@@ -606,7 +646,7 @@ Future<HasilSinkron> _kerjakanSinkron(
       final rows = await client.from('avoera_settings').select('data').eq('business_key', kode).eq('id', 'extras');
       final serverJson = rows.isEmpty ? null : (rows.first['data'] as Map).cast<String, dynamic>();
       final server = serverJson == null ? DataEkstra() : DataEkstra.fromJson(serverJson);
-      final gab = gabungEkstra(lokal: extras, server: server, dikenal: dikenal, strukKotor: strukKotor, draftKotor: draftKotor);
+      final gab = gabungEkstra(lokal: extras, server: server, dikenal: dikenal, strukKotor: strukKotor, draftKotor: draftKotor, kotor: ekstraKotor);
       ekstraGabung = gab;
       try {
         await client.from('avoera_settings').upsert([barisData('extras', gab.toJson())]);
