@@ -178,6 +178,60 @@ List<BarisStruk> susunStruk({
   return b;
 }
 
+/// Susun isi LAPORAN TUTUP KASIR satu sesi (v0.44.0) —
+/// dicetak dari lembar sukses "Kasir Ditutup". Angka diambil
+/// dari [ringkasan] yang sama dengan lembar Tutup Kasir
+/// (satu sumber: ringkasSesi di data.dart), rekonsiliasi
+/// laci dari kolom tutup [sesi]. Dirender lewat pipa yang
+/// sama persis dengan struk transaksi: BarisStruk →
+/// strukKeEscPos → PrinterTermal.
+List<BarisStruk> susunLaporanTutupKasir({
+  required SesiKasir sesi,
+  required RingkasanSesi ringkasan,
+  required DesainStruk desain,
+  required String namaUsaha,
+  required String alamat,
+  required String telepon,
+  required String branchName,
+}) {
+  String tglJam(DateTime t) => '${_dua(t.day)}/${_dua(t.month)}/${t.year} ${_dua(t.hour)}:${_dua(t.minute)}';
+  final b = <BarisStruk>[];
+  b.add(BarisStruk.teks(namaUsaha.isEmpty ? 'AVOREA POS' : namaUsaha, rata: RataStruk.tengah, tebal: true));
+  if (desain.teksHeader.isNotEmpty) b.add(BarisStruk.teks(desain.teksHeader, rata: RataStruk.tengah));
+  if (desain.tampilAlamat && alamat.isNotEmpty) b.add(BarisStruk.teks(alamat, rata: RataStruk.tengah));
+  if (desain.tampilTelepon && telepon.isNotEmpty) b.add(BarisStruk.teks('Telp $telepon', rata: RataStruk.tengah));
+  b.add(const BarisStruk.pemisah());
+  b.add(const BarisStruk.teks('TUTUP KASIR', rata: RataStruk.tengah, tebal: true, besar: true));
+  if (branchName.isNotEmpty) b.add(BarisStruk.pasangan('Cabang', branchName));
+  b.add(BarisStruk.pasangan('Kasir', sesi.namaKasir.isEmpty ? '-' : sesi.namaKasir));
+  b.add(BarisStruk.pasangan('Dibuka', tglJam(sesi.dibukaPada)));
+  if (sesi.ditutupPada != null) b.add(BarisStruk.pasangan('Ditutup', tglJam(sesi.ditutupPada!)));
+  b.add(const BarisStruk.pemisah());
+  b.add(BarisStruk.pasangan('Modal awal', rupiah(sesi.modalAwal)));
+  b.add(BarisStruk.pasangan('Penjualan tunai', rupiah(ringkasan.totalTunai)));
+  b.add(BarisStruk.pasangan('Penjualan QRIS', rupiah(ringkasan.totalQris)));
+  final lainnya = ringkasan.totalPenjualan - ringkasan.totalTunai - ringkasan.totalQris;
+  if (lainnya > 0) b.add(BarisStruk.pasangan('Penjualan lainnya', rupiah(lainnya)));
+  b.add(BarisStruk.pasangan('TOTAL PENJUALAN', rupiah(ringkasan.totalPenjualan), tebal: true));
+  b.add(BarisStruk.pasangan('Transaksi', '${ringkasan.jumlahTransaksi} transaksi'));
+  if (ringkasan.totalDiskon > 0) b.add(BarisStruk.pasangan('Diskon diberikan', rupiah(ringkasan.totalDiskon)));
+  b.add(const BarisStruk.pemisah());
+  final seharusnya = sesi.tunaiSeharusnya(ringkasan);
+  final sel = sesi.selisih(ringkasan);
+  b.add(BarisStruk.pasangan('Pengeluaran dari laci', rupiah(sesi.pengeluaranLaci ?? 0)));
+  b.add(BarisStruk.pasangan('Seharusnya di laci', rupiah(seharusnya)));
+  b.add(BarisStruk.pasangan('Hitung fisik', rupiah(sesi.tunaiFisik ?? 0)));
+  b.add(BarisStruk.pasangan('Selisih', sel == 0 ? 'Pas' : (sel > 0 ? 'Lebih ${rupiah(sel)}' : 'Kurang ${rupiah(-sel)}'), tebal: true));
+  if (sesi.catatan.isNotEmpty) {
+    b.add(const BarisStruk.pemisah());
+    b.add(BarisStruk.teks('Catatan: ${sesi.catatan}'));
+  }
+  b.add(const BarisStruk.pemisah());
+  if (desain.teksFooter.isNotEmpty) b.add(BarisStruk.teks(desain.teksFooter, rata: RataStruk.tengah));
+  if (desain.teksTambahan.isNotEmpty) b.add(BarisStruk.teks(desain.teksTambahan, rata: RataStruk.tengah));
+  return b;
+}
+
 /// Bungkus teks ke beberapa baris selebar [lebar] karakter.
 List<String> bungkusTeks(String teks, int lebar) {
   final hasil = <String>[];

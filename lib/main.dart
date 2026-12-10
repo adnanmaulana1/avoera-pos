@@ -1132,6 +1132,29 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     return PrinterTermal.cetak(_desainStruk.idPrinter, bytes);
   }
 
+  /// Cetak LAPORAN TUTUP KASIR dari lembar sukses
+  /// (v0.44.0): pipa yang sama dengan _cetakStruk —
+  /// susun BarisStruk → ESC/POS → PrinterTermal, pesan
+  /// jujur yang sama bila printer belum diatur.
+  Future<String?> _cetakLaporanTutupKasir(SesiKasir sesi, RingkasanSesi ringkasan) {
+    if (!_desainStruk.printerSiap) {
+      return Future.value('Printer belum diatur. Buka Pengaturan → Struk & Printer untuk menghubungkan.');
+    }
+    final bytes = strukKeEscPos(
+      susunLaporanTutupKasir(
+        sesi: sesi,
+        ringkasan: ringkasan,
+        desain: _desainStruk,
+        namaUsaha: _settings.businessName,
+        alamat: _settings.businessAddress,
+        telepon: _settings.businessPhone,
+        branchName: _settings.activeBranch.name,
+      ),
+      _desainStruk.lebarKarakter,
+    );
+    return PrinterTermal.cetak(_desainStruk.idPrinter, bytes);
+  }
+
   void _openStruk(TxRecord tx) => Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => StrukScreen(
@@ -1396,6 +1419,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       sesi: s,
       ringkasan: ringkasSesi(sesi: s, transactions: _transactions, expenses: _expenses),
       onTutup: _tutupSesi,
+      onCetakLaporan: _cetakLaporanTutupKasir,
     );
   }
 
@@ -1421,6 +1445,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             branchName: _settings.activeBranch.name,
             onBuka: _bukaSesi,
             onTutup: _tutupSesi,
+            onCetakLaporan: _cetakLaporanTutupKasir,
           ),
         ),
       );

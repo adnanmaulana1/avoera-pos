@@ -21,6 +21,7 @@ class SesiKasirScreen extends StatelessWidget {
     required this.branchName,
     required this.onBuka,
     required this.onTutup,
+    this.onCetakLaporan,
   });
 
   final List<SesiKasir> sesi;
@@ -30,6 +31,11 @@ class SesiKasirScreen extends StatelessWidget {
   final String branchName;
   final void Function(String namaKasir, int modalAwal) onBuka;
   final void Function(int tunaiFisik, int pengeluaranLaci, String catatan) onTutup;
+
+  /// Cetak laporan tutup kasir dari lembar sukses
+  /// (v0.44.0). Null = lembar sukses tidak ditampilkan
+  /// (mis. pratinjau/tes tanpa jalur cetak).
+  final Future<String?> Function(SesiKasir sesi, RingkasanSesi ringkasan)? onCetakLaporan;
 
   static String teksJam(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
@@ -60,6 +66,7 @@ class SesiKasirScreen extends StatelessWidget {
                 sesi: terbuka,
                 ringkasan: ringkasSesi(sesi: terbuka, transactions: transactions, expenses: expenses),
                 onTutup: onTutup,
+                onCetakLaporan: onCetakLaporan,
               ),
             ),
           ] else ...[
@@ -456,6 +463,7 @@ Future<void> showTutupKasirSheet(
   required SesiKasir sesi,
   required RingkasanSesi ringkasan,
   required void Function(int tunaiFisik, int pengeluaranLaci, String catatan) onTutup,
+  Future<String?> Function(SesiKasir sesi, RingkasanSesi ringkasan)? onCetakLaporan,
 }) async {
   final fisikCtrl = TextEditingController();
   final keluarCtrl = TextEditingController(text: ThousandsFormatter.format(ringkasan.totalPengeluaran));
@@ -556,6 +564,105 @@ Future<void> showTutupKasirSheet(
     ),
   );
   disposeControllersLater([fisikCtrl, keluarCtrl, catatanCtrl]);
+  // Lembar sukses (v0.44.0): hanya bila sesi BENAR-BENAR
+  // jadi ditutup (onTutup mengisi ditutupPada) — lembar
+  // yang dibatalkan/di-swipe tidak memunculkannya.
+  if (onCetakLaporan != null && !sesi.terbuka && context.mounted) {
+    await showKasirDitutupSheet(
+      context,
+      sesi: sesi,
+      ringkasan: ringkasan,
+      onCetak: () => onCetakLaporan(sesi, ringkasan),
+    );
+  }
+}
+
+/// Lembar sukses sesudah Tutup Kasir (v0.44.0 — contoh
+/// aplikasi Kasaba yang dikirim Adnan 2026-12-10): centang
+/// putih dalam lingkaran emerald, judul "Kasir Ditutup",
+/// dua angka ringkasan sesi (Penjualan & Transaksi, dari
+/// [ringkasan] yang sama dengan lembar Tutup Kasir),
+/// tombol "Cetak Laporan" lewat jalur cetak yang sudah
+/// ada, dan tautan "Lewati". Bisa ditutup juga dengan
+/// ketuk di luar / geser ke bawah (bawaan showAppSheet).
+Future<void> showKasirDitutupSheet(
+  BuildContext context, {
+  required SesiKasir sesi,
+  required RingkasanSesi ringkasan,
+  required Future<String?> Function() onCetak,
+}) {
+  return showAppSheet<void>(
+    context: context,
+    builder: (ctx) => Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.xl, AppSpacing.lg, AppSpacing.xl, AppSpacing.lg),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(
+              width: 84,
+              height: 84,
+              decoration: BoxDecoration(color: AppColors.accentSoft, shape: BoxShape.circle),
+              child: Center(
+                child: Container(
+                  width: 56,
+                  height: 56,
+                  decoration: const BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
+                  child: const Icon(Ikon.check, color: Colors.white, size: 30),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Text('Kasir Ditutup', textAlign: TextAlign.center, style: AppText.pageTitle.copyWith(color: AppColors.ink)),
+          const SizedBox(height: AppSpacing.xl),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  children: [
+                    Text(rupiah(ringkasan.totalPenjualan), style: AppText.pageTitle.copyWith(color: AppColors.ink)),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text('Penjualan', style: AppText.caption.copyWith(color: AppColors.muted)),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  children: [
+                    Text('${ringkasan.jumlahTransaksi}', style: AppText.pageTitle.copyWith(color: AppColors.ink)),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text('Transaksi', style: AppText.caption.copyWith(color: AppColors.muted)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          PrimaryButton(
+            label: 'Cetak Laporan',
+            icon: Ikon.print_outlined,
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              final pesan = await onCetak();
+              if (!context.mounted) return;
+              tampilToast(
+                context,
+                pesan ?? 'Laporan terkirim ke printer.',
+                icon: pesan == null ? Ikon.check_circle_outline : Ikon.error_outline,
+              );
+            },
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text('Lewati', style: AppText.body.copyWith(color: AppColors.muted)),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 Widget _barisRingkasan(String label, String nilai) => Padding(
