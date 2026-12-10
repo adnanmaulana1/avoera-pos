@@ -442,6 +442,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       _hutang = data.hutang;
       _promos = data.promos;
       _sesi = data.sesi;
+      // Rapikan sesi ganda warisan versi lama (v0.46.0).
+      if (_rapikanSesiGanda()) LocalStore.saveSesi(_sesi);
       _kitchen = data.dapur;
       // Pulihkan draf kasir (v0.16.0): keranjang yang belum
       // dibayar, nomor urut, jenis & promo —
@@ -1403,15 +1405,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   // ---------- Sesi Kasir (v0.15.0) ----------
 
   void _bukaSesi(String namaKasir, int modalAwal) {
+    // Satu sesi terbuka per cabang (v0.46.0): membuka lagi
+    // saat masih ada yang terbuka TIDAK membuat sesi baru —
+    // cegah tumpukan sesi dari ketuk ganda / dua perangkat.
+    if (_sesiTerbuka != null) return;
     final s = SesiKasir(branchId: _settings.activeBranchId, dibukaPada: DateTime.now(), modalAwal: modalAwal, namaKasir: namaKasir);
     setState(() => _sesi = [s, ..._sesi]);
     LocalStore.saveSesi(_sesi);
     _extraBerubah();
   }
 
-  void _tutupSesi(int tunaiFisik, int pengeluaranLaci, String catatan) {
-    final s = _sesiTerbuka;
-    if (s == null) return;
+  void _tutupSesi(SesiKasir s, int tunaiFisik, int pengeluaranLaci, String catatan) {
     setState(() {
       s.ditutupPada = DateTime.now();
       s.tunaiFisik = tunaiFisik;
@@ -1420,6 +1424,35 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     });
     LocalStore.saveSesi(_sesi);
     _extraBerubah();
+  }
+
+  /// Satu cabang hanya boleh punya SATU sesi terbuka
+  /// (v0.46.0). Sesi ganda lahir dari dua perangkat yang
+  /// membuka kasir hampir bersamaan sebelum sempat sinkron
+  /// (kejadian nyata 8 Des 2026: dua sesi beda 9 detik, plus
+  /// satu sesi 17 Nov yang tidak pernah tertutup) — dan
+  /// membuat Tutup Kasir terasa "tidak bisa": yang tertutup
+  /// selalu sesi yang satu, sesi berikutnya langsung naik
+  /// jadi terbuka. Yang dibuka PALING DULU bertahan; sisanya
+  /// ditutup otomatis dengan jendela kosong (ditutup pada
+  /// jam bukanya sendiri) supaya penjualan tidak terhitung
+  /// dobel — semua penjualan tetap masuk sesi yang bertahan.
+  /// Mengembalikan true bila ada yang dirapikan.
+  bool _rapikanSesiGanda() {
+    var berubah = false;
+    final sudahAda = <String>{};
+    final urut = [..._sesi]..sort((a, b) => a.dibukaPada.compareTo(b.dibukaPada));
+    for (final s in urut) {
+      if (!s.terbuka) continue;
+      if (sudahAda.contains(s.branchId)) {
+        s.ditutupPada = s.dibukaPada;
+        if (s.catatan.isEmpty) s.catatan = 'Ditutup otomatis — sesi ganda';
+        berubah = true;
+      } else {
+        sudahAda.add(s.branchId);
+      }
+    }
+    return berubah;
   }
 
   /// Tombol Tutup Kasir langsung dari halaman Kasir
@@ -1432,7 +1465,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       context,
       sesi: s,
       ringkasan: ringkasSesi(sesi: s, transactions: _transactions, expenses: _expenses),
-      onTutup: _tutupSesi,
+      onTutup: (f, l, c) => _tutupSesi(s, f, l, c),
       onCetakLaporan: _cetakLaporanTutupKasir,
     );
   }
@@ -2186,6 +2219,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           _ekstraSnapshot = hasil.extras;
         }
       }
+      // Rapikan sesi ganda hasil gabungan (v0.46.0): dua
+      // perangkat bisa sama-sama membuka kasir sebelum
+      // sempat sinkron. Penutupan otomatis ini beda dari
+      // potret yang baru diterapkan → sesi gandanya jadi
+      // "kotor" dan menang gabungan berikutnya, lalu terkirim.
+      if (_rapikanSesiGanda()) {
+        LocalStore.saveSesi(_sesi);
+        _extraBerubah();
+      }
       _simpanMetaSinkron();
       _syncing = false;
       _pernahSinkron = true;
@@ -2756,7 +2798,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           widget.onModeTema(v, true);
         },
         onCekUpdate: _cekUpdateManual,
-        statusSesiKasir: _sesiTerbuka == null ? 'Belum dibuka' : 'Buka sejak ${SesiKasirScreen.teksJam(_sesiTerbuka!.dibukaPada)}',
+        statusSesiKasir: _sesiTerbuka == null ? 'Belum dibuka' : 'Buka sejak ${SesiKasirScreen.teksTglSingkat(_sesiTerbuka!.dibukaPada)} ${SesiKasirScreen.teksJam(_sesiTerbuka!.dibukaPada)}',
         onOpenSesiKasir: _openSesiKasir,
         statusPrinter: _desainStruk.printerSiap ? (_desainStruk.namaPrinter.isEmpty ? 'Terhubung' : _desainStruk.namaPrinter) : 'Belum diatur',
         onOpenStruk: _openDesainStruk,

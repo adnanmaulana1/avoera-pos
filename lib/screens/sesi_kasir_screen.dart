@@ -30,7 +30,7 @@ class SesiKasirScreen extends StatelessWidget {
   final String branchId;
   final String branchName;
   final void Function(String namaKasir, int modalAwal) onBuka;
-  final void Function(int tunaiFisik, int pengeluaranLaci, String catatan) onTutup;
+  final void Function(SesiKasir sesi, int tunaiFisik, int pengeluaranLaci, String catatan) onTutup;
 
   /// Cetak laporan tutup kasir dari lembar sukses
   /// (v0.44.0). Null = lembar sukses tidak ditampilkan
@@ -39,9 +39,50 @@ class SesiKasirScreen extends StatelessWidget {
 
   static String teksJam(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
+  /// Tanggal singkat '17 Nov' — buat status sesi di
+  /// Pengaturan (v0.46.0): jam saja menyesatkan, sesi yang
+  /// menggantung dari tanggal lama kelihatan seperti baru.
+  static String teksTglSingkat(DateTime t) => '${t.day} ${bulanId[t.month - 1].substring(0, 3)}';
+
+  /// Baris satu sesi terbuka tambahan (v0.46.0) dengan
+  /// tombol Tutup Kasir-nya sendiri — menutup SESI INI,
+  /// bukan sesi utama di kartu atas.
+  Widget _barisSesiLain(BuildContext context, SesiKasir s) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${labelTgl(s.dibukaPada)} · ${teksJam(s.dibukaPada)}', style: AppText.body.copyWith(fontWeight: FontWeight.w700, color: AppColors.ink)),
+                Text(
+                  '${s.namaKasir.isEmpty ? 'Tanpa nama kasir' : 'Kasir ${s.namaKasir}'} · Modal awal ${rupiah(s.modalAwal)}',
+                  style: AppText.caption.copyWith(color: AppColors.muted),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: () => showTutupKasirSheet(
+              context,
+              sesi: s,
+              ringkasan: ringkasSesi(sesi: s, transactions: transactions, expenses: expenses),
+              onTutup: (f, l, c) => onTutup(s, f, l, c),
+              onCetakLaporan: onCetakLaporan,
+            ),
+            child: const Text('Tutup Kasir'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final terbuka = sesi.where((s) => s.terbuka && s.branchId == branchId).firstOrNull;
+    final semuaTerbuka = sesi.where((s) => s.terbuka && s.branchId == branchId).toList()..sort((a, b) => a.dibukaPada.compareTo(b.dibukaPada));
+    final terbuka = semuaTerbuka.firstOrNull;
     final riwayat = sesi.where((s) => !s.terbuka && s.branchId == branchId).toList()..sort((a, b) => b.ditutupPada!.compareTo(a.ditutupPada!));
 
     return Scaffold(
@@ -65,10 +106,31 @@ class SesiKasirScreen extends StatelessWidget {
                 context,
                 sesi: terbuka,
                 ringkasan: ringkasSesi(sesi: terbuka, transactions: transactions, expenses: expenses),
-                onTutup: onTutup,
+                onTutup: (f, l, c) => onTutup(terbuka, f, l, c),
                 onCetakLaporan: onCetakLaporan,
               ),
             ),
+            if (semuaTerbuka.length > 1) ...[
+              const SizedBox(height: AppSpacing.xl),
+              const JudulSeksi(ikon: Ikon.lock_outlined, teks: 'Sesi lain yang masih terbuka'),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                'Ada lebih dari satu sesi terbuka di cabang ini — biasanya karena kasir dibuka dari dua perangkat. Tutup sesi tambahan di bawah ini supaya hitungannya tidak tercampur.',
+                style: AppText.caption.copyWith(color: AppColors.muted),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              AppCard(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.xs),
+                child: Column(
+                  children: [
+                    for (var i = 1; i < semuaTerbuka.length; i++) ...[
+                      if (i > 1) const GarisTipis(),
+                      _barisSesiLain(context, semuaTerbuka[i]),
+                    ],
+                  ],
+                ),
+              ),
+            ],
           ] else ...[
             KartuHero(
               label: 'Kasir Belum Dibuka',

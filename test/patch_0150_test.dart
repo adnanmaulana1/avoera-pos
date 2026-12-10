@@ -295,7 +295,7 @@ void main() {
           nama = n;
           modal = m;
         },
-        onTutup: (_, __, ___) {},
+        onTutup: (_, __, ___, ____) {},
       )));
       await tester.pumpAndSettle();
       expect(find.text('Kasir Belum Dibuka'), findsOneWidget);
@@ -321,7 +321,7 @@ void main() {
         branchId: 'utama',
         branchName: 'Cabang Utama',
         onBuka: (_, __) {},
-        onTutup: (_, __, ___) {},
+        onTutup: (_, __, ___, ____) {},
       )));
       await tester.pumpAndSettle();
       expect(find.text('Kasir Sedang Buka'), findsOneWidget);
