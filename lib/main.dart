@@ -72,6 +72,12 @@ void main() {
   runApp(const KasirFnbApp());
 }
 
+/// Jahitan uji (pola yang sama dengan jahitanHapusCloud di
+/// sync.dart): bila diisi, _sinkronDenganBatasWaktu memakai
+/// ini alih-alih panggilan sinkron asli — tes bisa mengatur
+/// kapan sinkron "selesai" dan hasil apa yang dibawanya.
+Future<HasilSinkron> Function()? jahitanSinkron;
+
 class KasirFnbApp extends StatefulWidget {
   const KasirFnbApp({super.key});
 
@@ -262,6 +268,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   // ---------- Sinkronisasi awan (Supabase) ----------
   StatusSinkron _syncStatus = StatusSinkron.belumDiatur;
   bool _syncing = false;
+
+  /// Nomor generasi data (v0.45.0): naik tiap ada perubahan
+  /// data lokal (semua mutasi lewat _tandaiKotor). _syncNow
+  /// membandingkan angka ini sebelum & sesudah sinkron
+  /// terbang — berubah di tengah = hasil sinkron itu dihitung
+  /// dari potret lama dan TIDAK boleh diterapkan.
+  int _generasiData = 0;
 
   /// Reset Total sedang berjalan (v0.20.0): sinkron dibekukan
   /// supaya unggahan lama tidak menimpa penghapusan awan dan
@@ -770,6 +783,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   // ---------- Meta sinkron (menunggu & laporan) ----------
   void _tandaiKotor(String kunci) {
     _kotor[kunci] = (_kotor[kunci] ?? 0) + 1;
+    _generasiData++;
     _penandaSinkron.value++;
     _simpanMetaSinkron();
   }
@@ -1972,6 +1986,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// batasnya milik shell ini (dibatalkan di dispose), BUKAN
   /// Future.timeout yang timernya menggantung tanpa pemilik.
   Future<HasilSinkron> _sinkronDenganBatasWaktu({bool perbaruiSemua = false}) {
+    final jahitan = jahitanSinkron;
+    if (jahitan != null) return jahitan();
     final selesai = Completer<HasilSinkron>();
     _syncTimeoutTimer?.cancel();
     _syncTimeoutTimer = Timer(const Duration(seconds: 25), () {
@@ -2031,6 +2047,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // penanda prosesnya sudah cukup dari putaran ikon awan /
     // indikator tarik-untuk-segar. Toast hanya untuk HASIL akhir.
     try {
+      final genAwal = _generasiData;
       final hasil = await _sinkronDenganBatasWaktu(perbaruiSemua: perbaruiSemua);
       if (!mounted) return;
       // Reset Total mulai saat sinkron ini terbang: hasil
@@ -2041,6 +2058,26 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       if (_resetBerlangsung) {
         _syncing = false;
         _penandaSinkron.value++;
+        return;
+      }
+      // Data berubah SELAGI sinkron ini terbang (v0.45.0):
+      // hasil gabungannya dihitung dari potret SEBELUM
+      // perubahan itu. Menerapkannya akan membatalkan
+      // perubahan yang lebih baru — inilah akar "Tutup Kasir
+      // tidak bisa" yang tersisa sesudah v0.41.0: sesi ditutup
+      // saat sinkron berkala (tiap 45 detik) sedang berjalan,
+      // lalu hasil basi menimpa sesi jadi terbuka lagi, dan
+      // sinkron pengganti yang dijadwalkan dari penutupan itu
+      // gugur karena sinkron lama masih ditandai berjalan.
+      // Obat: hasil basi JANGAN diterapkan — jadwalkan
+      // sinkron ulang yang memotret data segar.
+      if (_generasiData != genAwal) {
+        _laporanSinkron = hasil.rincian;
+        _syncing = false;
+        _pernahSinkron = true;
+        _penandaSinkron.value++;
+        if (mounted) setState(() => _syncStatus = StatusSinkron.menyinkron);
+        _jadwalkanSinkron();
         return;
       }
       setState(() {

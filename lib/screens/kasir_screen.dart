@@ -219,13 +219,27 @@ class _KasirScreenState extends State<KasirScreen> {
           PageHeader(
             title: 'Kasir',
             subtitle: 'Ketuk menu untuk memilih varian. Ketuk + untuk tambah cepat.',
-            trailing: widget.sesiTerbuka && widget.onTutupKasir != null
-                ? OutlinedButton.icon(
-                    onPressed: widget.onTutupKasir,
-                    icon: const Icon(Ikon.lock_outlined, size: 18),
-                    label: const Text('Tutup Kasir'),
-                  )
-                : null,
+            // Tombol sesi di kepala halaman (v0.42.0, diubah
+            // v0.45.0 jadi tombol yang BERUBAH mengikuti
+            // keadaan sesi — permintaan Adnan: "button-nya
+            // harusnya berubah"): sesi terbuka → Tutup Kasir;
+            // sesi tertutup → Buka Kasir. Kasir selalu tahu
+            // keadaan sesi dari satu tempat yang sama.
+            trailing: widget.sesiTerbuka
+                ? (widget.onTutupKasir != null
+                    ? OutlinedButton.icon(
+                        onPressed: widget.onTutupKasir,
+                        icon: const Icon(Ikon.lock_outlined, size: 18),
+                        label: const Text('Tutup Kasir'),
+                      )
+                    : null)
+                : (widget.onBukaKasir != null
+                    ? OutlinedButton.icon(
+                        onPressed: widget.onBukaKasir,
+                        icon: const Icon(Ikon.lock_open_outlined, size: 18),
+                        label: const Text('Buka Kasir'),
+                      )
+                    : null),
           ),
           if (!widget.sesiTerbuka) ...[
             const SizedBox(height: AppSpacing.md),

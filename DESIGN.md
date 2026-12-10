@@ -546,6 +546,11 @@ untuk hasil akhir.
 - **Pengaman anti-timpa di `_finish`**: keputusan diambil dari daftar TERKINI saat tombol ditekan — bila isinya > 1, daftar tidak pernah diganti; sinkron yang mendarat di tengah wizard (didUpdateWidget membuang pilihan yang sudah tidak sah) ikut aman.
 - Nama usaha tetap terisi dari awan dan boleh diubah; PIN tetap dibuat baru per perangkat (PIN tidak pernah sinkron). Tes baru patch_0210 (4): mode pilih tampil, mode pilih selesai (cabang utuh, aktif berpindah), sinkron mendarat di tengah wizard, mode buat tidak berubah.
 
+## v0.45.0 (2026-12-10) — Tutup Kasir dibatalkan sinkron yang sedang terbang + tombol sesi berubah
+- **Laporan Adnan:** Tutup Kasir masih tidak bisa, dan tombolnya tidak berubah. **Akar baru (beda dari v0.41.0):** sinkron berkala jalan tiap 45 detik. Bila sesi ditutup SELAGI satu sinkron sedang terbang, hasil gabungan sinkron itu dihitung dari potret sebelum penutupan — dan shell menerapkannya begitu selesai, menimpa sesi jadi terbuka lagi. Sinkron pengganti yang dijadwalkan dari penutupan gugur karena `_syncNow` menolak berjalan saat sinkron lain ditandai berjalan. Penutupan hilang tanpa jejak; tombol tetap "Tutup Kasir".
+- **Obat:** penanda generasi data (`_generasiData`, naik di `_tandaiKotor` — corong semua mutasi). `_syncNow` memotret generasi sebelum terbang; bila berubah saat kembali, hasil basi TIDAK diterapkan dan sinkron ulang dijadwalkan dengan data segar. Tes regresi penuh di patch_0450 memakai jahitan `jahitanSinkron` untuk memerankan balapan ini persis.
+- **Tombol berubah (permintaan harfiah Adnan):** tombol di kepala Kasir kini satu tombol yang berubah mengikuti keadaan sesi — terbuka: "Tutup Kasir"; tertutup: "Buka Kasir" (membuka dialog Buka Kasir v0.43.0).
+
 ## v0.42.0 (2026-12-09) — Tombol Tutup Kasir di halaman Kasir
 - **Permintaan Adnan** (mengirim tangkapan layar halaman Kasir): buatkan tombol Tutup Kasir. Sebelumnya menutup sesi hanya bisa dari halaman Sesi Kasir (lewat Lainnya) — jauh dari tempat kasir bekerja.
 - **Isi:** tombol "Tutup Kasir" (garis tepi, ikon kunci) di kepala halaman Kasir, tampil hanya saat sesi terbuka; mengetuknya membuka lembar Tutup Kasir yang sama persis (ringkasan sesi + hitung fisik + selisih langsung) lewat callback shell `onTutupKasir`. Saat sesi tertutup tombol hilang dan pita "Kasir belum dibuka" + tombol Buka yang tampil seperti biasa.
