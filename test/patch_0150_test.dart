@@ -282,7 +282,7 @@ void main() {
       expect(b.catatan, 'aman');
     });
 
-    testWidgets('SesiKasirScreen: buka sesi lewat dialog', (tester) async {
+    testWidgets('SesiKasirScreen: buka sesi lewat halaman Buka Kasir', (tester) async {
       String? nama;
       int? modal;
       await tester.pumpWidget(bungkus(SesiKasirScreen(
@@ -301,11 +301,11 @@ void main() {
       expect(find.text('Kasir Belum Dibuka'), findsOneWidget);
       await tester.tap(find.text('Buka Kasir'));
       await tester.pumpAndSettle();
-      final kolom = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
+      final kolom = find.descendant(of: find.byType(BukaKasirScreen), matching: find.byType(TextField));
       await tester.enterText(kolom.at(0), 'Sari');
       await tester.enterText(kolom.at(1), '50000');
       await tester.pumpAndSettle();
-      await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.byType(PrimaryButton)));
+      await tester.tap(find.descendant(of: find.byType(BukaKasirScreen), matching: find.byType(PrimaryButton)));
       await tester.pumpAndSettle();
       expect(nama, 'Sari');
       expect(modal, 50000);

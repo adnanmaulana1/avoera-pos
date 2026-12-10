@@ -330,48 +330,84 @@ const _chipNominalBukaKasir = <(int, String)>[
   (1000000, 'Rp 1M'),
 ];
 
-/// Dialog Buka Kasir (v0.43.0 — contoh aplikasi Kasaba yang
-/// dikirim Adnan 2026-12-10): dialog di TENGAH layar, bukan
-/// lembar bawah. Ikon jam dalam lingkaran emerald, judul
+/// Buka Kasir (v0.43.0 dari contoh Kasaba; v0.49.0 jadi
+/// HALAMAN PENUH). Semula dialog di tengah layar — dua kali
+/// dilebarkan (v0.47.0, v0.48.0) tapi tetap terasa sempit,
+/// kata Adnan: "jadikan 1 halaman aja, jangan popup".
+/// Isinya sama: ikon jam dalam lingkaran emerald, judul
 /// "Kasir Belum Dibuka", nama kasir opsional, kotak nominal
 /// besar yang bisa diketuk untuk mengetik sendiri, chip
 /// nominal cepat, tombol Buka Kasir, dan tautan ke halaman
-/// Sesi Kasir. Dialog bisa ditutup tanpa membuka kasir —
-/// penjualan tanpa sesi tetap boleh (aturan lama: tanpa sesi
-/// hanya peringatan, tidak pernah diblokir).
+/// Sesi Kasir. Halaman bisa ditutup tanpa membuka kasir —
+/// penjualan tanpa sesi tetap boleh (aturan lama: tanpa
+/// sesi hanya peringatan, tidak pernah diblokir).
 ///
-/// [onLihatSesi] dipanggil sesudah dialog ditutup bila kasir
-/// mengetuk tautan "Lihat sesi kasir yang aktif". Boleh null
-/// (mis. dialog dibuka dari halaman Sesi Kasir sendiri) —
-/// tautannya tetap menutup dialog dan memperlihatkan halaman
-/// itu, jadi tidak pernah jadi tautan mati.
+/// Nama fungsi dipertahankan dari masa dialog supaya
+/// pemanggil (kepala Kasir, halaman Sesi Kasir) tidak
+/// berubah.
+///
+/// [onLihatSesi] dipanggil sesudah halaman ditutup bila
+/// kasir mengetuk tautan "Lihat sesi kasir yang aktif".
+/// Boleh null (mis. dibuka dari halaman Sesi Kasir
+/// sendiri) — tautannya tetap menutup halaman ini dan
+/// memperlihatkan halaman itu, jadi tidak pernah jadi
+/// tautan mati.
 Future<void> showBukaKasirDialog(
   BuildContext context, {
   required void Function(String namaKasir, int modalAwal) onBuka,
   VoidCallback? onLihatSesi,
-}) async {
+}) {
+  return Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (_) => BukaKasirScreen(onBuka: onBuka, onLihatSesi: onLihatSesi),
+    ),
+  );
+}
+
+/// Halaman penuh Buka Kasir (v0.49.0).
+class BukaKasirScreen extends StatefulWidget {
+  const BukaKasirScreen({super.key, required this.onBuka, this.onLihatSesi});
+
+  final void Function(String namaKasir, int modalAwal) onBuka;
+  final VoidCallback? onLihatSesi;
+
+  @override
+  State<BukaKasirScreen> createState() => _BukaKasirScreenState();
+}
+
+class _BukaKasirScreenState extends State<BukaKasirScreen> {
   final namaCtrl = TextEditingController();
   final modalCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    namaCtrl.dispose();
+    modalCtrl.dispose();
+    super.dispose();
+  }
+
   int bacaModal() => int.tryParse(modalCtrl.text.replaceAll('.', '')) ?? 0;
-  await showDialog<void>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setDialog) {
-        final modal = bacaModal();
-        return AlertDialog(
-          // Popup dibuat lebar (v0.47.0, dilebarkan lagi
-          // v0.48.0 atas kata Adnan): inset bawaan AlertDialog
-          // (40px tiap sisi) membuat chip nominal kesempitan
-          // sampai tulisannya seperti tertekuk di HP. Kini
-          // hampir selebar layar di HP; di tablet tetap
-          // dibatasi maxWidth supaya tidak melar berlebihan.
-          insetPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: AppSpacing.xl),
-          contentPadding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.xxl, AppSpacing.md, AppSpacing.lg),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
+
+  @override
+  Widget build(BuildContext context) {
+    final modal = bacaModal();
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Ikon.close),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        title: const Text('Buka Kasir'),
+      ),
+      body: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
             child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.xl, AppSpacing.lg, AppSpacing.lg),
               child: Column(
-                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Center(
@@ -431,7 +467,7 @@ Future<void> showBukaKasirDialog(
                                 hintStyle: AppText.hero.copyWith(color: AppColors.accent.withValues(alpha: 0.4)),
                                 contentPadding: EdgeInsets.zero,
                               ),
-                              onChanged: (_) => setDialog(() {}),
+                              onChanged: (_) => setState(() {}),
                             ),
                           ),
                         ),
@@ -449,7 +485,7 @@ Future<void> showBukaKasirDialog(
                             terpilih: modal == _chipNominalBukaKasir[i].$1,
                             onTap: () {
                               modalCtrl.text = ThousandsFormatter.format(_chipNominalBukaKasir[i].$1);
-                              setDialog(() {});
+                              setState(() {});
                             },
                           ),
                         ),
@@ -461,15 +497,15 @@ Future<void> showBukaKasirDialog(
                     label: 'Buka Kasir',
                     icon: Ikon.lock_open_outlined,
                     onPressed: () {
-                      onBuka(namaCtrl.text.trim(), bacaModal());
-                      Navigator.of(ctx).pop();
+                      widget.onBuka(namaCtrl.text.trim(), bacaModal());
+                      Navigator.of(context).maybePop();
                     },
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   TextButton.icon(
                     onPressed: () {
-                      Navigator.of(ctx).pop();
-                      onLihatSesi?.call();
+                      Navigator.of(context).pop();
+                      widget.onLihatSesi?.call();
                     },
                     icon: const Icon(Ikon.history, size: 18),
                     label: const Text('Lihat sesi kasir yang aktif'),
@@ -478,18 +514,12 @@ Future<void> showBukaKasirDialog(
               ),
             ),
           ),
-        );
-      },
-    ),
-  );
-  disposeControllersLater([namaCtrl, modalCtrl]);
+        ),
+      ),
+    );
+  }
 }
 
-/// Chip nominal cepat dialog Buka Kasir — bahasa visual
-/// AppChip (pill; terpilih = isi accent + teks putih) tapi
-/// lebarnya lentur mengikuti baris, dan TANPA ikon centang
-/// (aturan permanen Adnan). Tak terpilih = accentSoft +
-/// teks accentDark, seperti contoh Kasaba.
 class _ChipNominalBukaKasir extends StatelessWidget {
   const _ChipNominalBukaKasir({required this.label, required this.terpilih, required this.onTap});
   final String label;

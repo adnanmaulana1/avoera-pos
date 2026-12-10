@@ -1,11 +1,16 @@
 // Tes v0.43.0 (permintaan Adnan 2026-12-10 dari contoh
-// aplikasi Kasaba): Buka Kasir jadi DIALOG di tengah layar —
-// judul "Kasir Belum Dibuka", kotak nominal besar, chip
-// nominal cepat (Rp 100K/200K/500K/1M), nama kasir opsional,
-// tombol Buka Kasir, tautan "Lihat sesi kasir yang aktif",
-// dan dialog bisa ditutup tanpa membuka kasir.
+// aplikasi Kasaba): Buka Kasir dengan judul "Kasir Belum
+// Dibuka", kotak nominal besar, chip nominal cepat
+// (Rp 100K/200K/500K/1M), nama kasir opsional, tombol Buka
+// Kasir, tautan "Lihat sesi kasir yang aktif", dan bisa
+// ditutup tanpa membuka kasir.
+// v0.49.0: tampilannya jadi HALAMAN PENUH (BukaKasirScreen),
+// bukan dialog lagi — kata Adnan "jadikan 1 halaman aja,
+// jangan popup" sesudah dialog dua kali dilebarkan tetap
+// terasa sempit.
 import 'dart:io';
 
+import 'package:avoera_pos/ikon.dart';
 import 'package:avoera_pos/screens/sesi_kasir_screen.dart';
 import 'package:avoera_pos/theme.dart';
 import 'package:avoera_pos/widgets.dart';
@@ -52,16 +57,17 @@ void main() {
     );
   }
 
-  Future<void> bukaDialog(WidgetTester tester) async {
+  Future<void> bukaHalaman(WidgetTester tester) async {
     await tester.tap(find.text('Pemicu'));
     await tester.pumpAndSettle();
   }
 
-  group('Dialog Buka Kasir v0.43.0', () {
-    testWidgets('Judul, subjudul, chip, dan tautan tampil; BUKAN lembar bawah', (tester) async {
+  group('Buka Kasir halaman penuh (v0.49.0, dulu dialog v0.43.0)', () {
+    testWidgets('Judul, subjudul, chip, dan tautan tampil; halaman penuh, BUKAN dialog/lembar', (tester) async {
       await tester.pumpWidget(bungkusPemicu(onBuka: (_, __) {}));
-      await bukaDialog(tester);
-      expect(find.byType(AlertDialog), findsOneWidget);
+      await bukaHalaman(tester);
+      expect(find.byType(BukaKasirScreen), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
       expect(find.byType(BottomSheet), findsNothing);
       expect(find.text('Kasir Belum Dibuka'), findsOneWidget);
       expect(find.text('Buka kasir untuk mulai transaksi'), findsOneWidget);
@@ -83,16 +89,16 @@ void main() {
         nama = n;
         modal = m;
       }));
-      await bukaDialog(tester);
+      await bukaHalaman(tester);
       await tester.tap(find.text('Rp 500K'));
       await tester.pumpAndSettle();
       // Kotak nominal besar ikut berubah (format ribuan).
       expect(find.text('500.000'), findsOneWidget);
-      await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.byType(PrimaryButton)));
+      await tester.tap(find.descendant(of: find.byType(BukaKasirScreen), matching: find.byType(PrimaryButton)));
       await tester.pumpAndSettle();
       expect(nama, '');
       expect(modal, 500000);
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(BukaKasirScreen), findsNothing);
       await tester.pump(const Duration(milliseconds: 600));
     });
 
@@ -103,37 +109,37 @@ void main() {
         nama = n;
         modal = m;
       }));
-      await bukaDialog(tester);
-      final kolom = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
+      await bukaHalaman(tester);
+      final kolom = find.descendant(of: find.byType(BukaKasirScreen), matching: find.byType(TextField));
       await tester.enterText(kolom.at(0), 'Sari');
       await tester.enterText(kolom.at(1), '75000');
       await tester.pumpAndSettle();
-      await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.byType(PrimaryButton)));
+      await tester.tap(find.descendant(of: find.byType(BukaKasirScreen), matching: find.byType(PrimaryButton)));
       await tester.pumpAndSettle();
       expect(nama, 'Sari');
       expect(modal, 75000);
       await tester.pump(const Duration(milliseconds: 600));
     });
 
-    testWidgets('Dialog bisa ditutup tanpa membuka kasir (ketuk di luar)', (tester) async {
+    testWidgets('Halaman bisa ditutup tanpa membuka kasir (tombol X)', (tester) async {
       var terpanggil = false;
       await tester.pumpWidget(bungkusPemicu(onBuka: (_, __) => terpanggil = true));
-      await bukaDialog(tester);
-      expect(find.byType(AlertDialog), findsOneWidget);
-      await tester.tapAt(const Offset(10, 10));
+      await bukaHalaman(tester);
+      expect(find.byType(BukaKasirScreen), findsOneWidget);
+      await tester.tap(find.byIcon(Ikon.close));
       await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(BukaKasirScreen), findsNothing);
       expect(terpanggil, isFalse);
       await tester.pump(const Duration(milliseconds: 600));
     });
 
-    testWidgets('Tautan sesi menutup dialog lalu memanggil onLihatSesi', (tester) async {
+    testWidgets('Tautan sesi menutup halaman lalu memanggil onLihatSesi', (tester) async {
       var lihat = false;
       await tester.pumpWidget(bungkusPemicu(onBuka: (_, __) {}, onLihatSesi: () => lihat = true));
-      await bukaDialog(tester);
+      await bukaHalaman(tester);
       await tester.tap(find.text('Lihat sesi kasir yang aktif'));
       await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(BukaKasirScreen), findsNothing);
       expect(lihat, isTrue);
       await tester.pump(const Duration(milliseconds: 600));
     });

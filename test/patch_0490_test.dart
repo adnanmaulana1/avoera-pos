@@ -1,11 +1,11 @@
-// Patch v0.48.0 — popup Buka Kasir dilebarkan LAGI.
+// Patch v0.49.0 — Buka Kasir jadi HALAMAN PENUH.
 //
-// v0.47.0 mengurangi inset dialog dari bawaan 40 ke 16,
-// tapi di HP Adnan popupnya masih terasa sempit (chip
-// nominal Rp100K–1M seperti tertekuk). v0.48.0: inset 8 +
-// padding isi 12 → popup hampir selebar layar di HP.
-// Tes ini mengunci lebarnya supaya tidak menyempit lagi:
-// di layar 390 lebar dialog harus minimal 360.
+// Riwayatnya: dialog tengah layar (v0.43.0) dilebarkan dua
+// kali (v0.47.0 inset 16, v0.48.0 inset 8) tapi Adnan tetap
+// bilang card-nya belum lebar — akhirnya: "jadikan 1
+// halaman aja, jangan popup". Tes ini mengunci bentuk
+// barunya: BukaKasirScreen selebar layar penuh, tidak ada
+// AlertDialog, dan alur buka kasirnya tetap jalan.
 
 import 'dart:io';
 import 'dart:typed_data';
@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:avoera_pos/screens/sesi_kasir_screen.dart';
+import 'package:avoera_pos/widgets.dart';
 
 Future<void> _muatFont() async {
   const dir = '/home/hatch/tools/flutter/bin/cache/artifacts/material_fonts';
@@ -46,11 +47,13 @@ void main() {
     await _muatFont();
   });
 
-  testWidgets('dialog Buka Kasir hampir selebar layar HP', (tester) async {
+  testWidgets('Buka Kasir = halaman selebar layar, bukan popup', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
+    String? nama;
+    int? modal;
     await tester.pumpWidget(MaterialApp(
       home: SesiKasirScreen(
         sesi: const [],
@@ -58,7 +61,10 @@ void main() {
         expenses: const [],
         branchId: 'utama',
         branchName: 'Cabang Utama',
-        onBuka: (_, __) {},
+        onBuka: (n, m) {
+          nama = n;
+          modal = m;
+        },
         onTutup: (_, __, ___, ____) {},
       ),
     ));
@@ -67,8 +73,20 @@ void main() {
     await tester.tap(find.text('Buka Kasir'));
     await tester.pumpAndSettle();
 
-    final ukuran = tester.getSize(find.byType(AlertDialog));
-    expect(ukuran.width, greaterThanOrEqualTo(360), reason: 'lebar dialog ${ukuran.width} dari layar 390 — harus hampir selebar layar');
-    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(BukaKasirScreen), findsOneWidget);
+    final ukuran = tester.getSize(find.byType(BukaKasirScreen));
+    expect(ukuran.width, 390, reason: 'halaman harus selebar layar penuh');
+    expect(find.text('Rp 100K'), findsOneWidget);
+    expect(find.text('Rp 1M'), findsOneWidget);
+
+    // Alurnya tetap jalan: pilih chip lalu buka kasir.
+    await tester.tap(find.text('Rp 200K'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byType(BukaKasirScreen), matching: find.byType(PrimaryButton)));
+    await tester.pumpAndSettle();
+    expect(nama, '');
+    expect(modal, 200000);
+    expect(find.byType(BukaKasirScreen), findsNothing);
   });
 }
