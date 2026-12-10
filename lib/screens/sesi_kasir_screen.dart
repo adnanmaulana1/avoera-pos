@@ -359,9 +359,14 @@ Future<void> showBukaKasirDialog(
       builder: (ctx, setDialog) {
         final modal = bacaModal();
         return AlertDialog(
-          contentPadding: const EdgeInsets.fromLTRB(AppSpacing.xl, AppSpacing.xxl, AppSpacing.xl, AppSpacing.lg),
+          // Popup dibuat lebar (v0.47.0): inset bawaan
+          // AlertDialog (40px tiap sisi) + padding isi
+          // membuat chip nominal kesempitan sampai tulisannya
+          // seperti tertekuk di HP — kurangi keduanya.
+          insetPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.xl),
+          contentPadding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.xxl, AppSpacing.lg, AppSpacing.lg),
           content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 400),
+            constraints: const BoxConstraints(maxWidth: 440),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
