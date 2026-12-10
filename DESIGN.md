@@ -697,3 +697,8 @@ untuk hasil akhir.
 ## v0.21.1 (2026-11-20) — Jarak cari → pill kategori di Produk dirapatkan
 - Keluhan Adnan: jarak kolom "Cari produk" ke pill kategori agak jauh. Terukur dari render asli: 48,5dp — sebabnya kepala menyusut Produk mengumumkan tinggi 168 padahal isinya hanya 124 (44dp ruang kosong di bawah kolom cari), ditambah bantalan atas 4 pada kepala pill.
 - Obat: `maxExtent` kepala 168 → 136 (isi 124 + sisa aman 12) dan bantalan atas kepala pill 4 → 0. Jarak terukur sesudahnya 14,5dp. Animasi menyusut (minExtent 58) dan tinggi kepala pill (50) tidak berubah. Ekspektasi tinggi di patch_0101 ikut disesuaikan 168 → 136.
+
+## v0.43.0 (2026-12-10) — Buka Kasir jadi dialog tengah (contoh Kasaba dari Adnan)
+- Lembar bawah Buka Kasir DIBUANG, diganti dialog TENGAH layar `showBukaKasirDialog` (satu fungsi bersama): dipakai tombol Buka Kasir di halaman Sesi Kasir dan pita "Kasir belum dibuka" di halaman Kasir (tautan di dalam dialog membuka halaman Sesi Kasir).
+- Isi dialog meniru contoh: ikon jam (Lucide schedule) putih dalam lingkaran accent 56 di dalam lingkaran accentSoft 84, judul pageTitle "Kasir Belum Dibuka", subjudul muted, kolom nama kasir opsional ("Nama kasir (boleh kosong)"), kotak nominal besar beralas track berisi "Rp" + kolom ketik tanpa garis (angka hero accent, format ribuan otomatis), chip nominal cepat Rp 100K/200K/500K/1M (pill; terpilih = accent + teks putih, tak terpilih = accentSoft + accentDark, TANPA centang), tombol PrimaryButton "Buka Kasir", tautan TextButton "Lihat sesi kasir yang aktif".
+- Dialog bisa ditutup tanpa membuka kasir (barrier/back) — penjualan tanpa sesi tetap hanya peringatan, tidak pernah diblokir.

@@ -72,7 +72,7 @@ class SesiKasirScreen extends StatelessWidget {
             PrimaryButton(
               label: 'Buka Kasir',
               icon: Ikon.lock_open_outlined,
-              onPressed: () => showBukaKasirSheet(context, onBuka: onBuka),
+              onPressed: () => showBukaKasirDialog(context, onBuka: onBuka),
             ),
           ],
           const SizedBox(height: AppSpacing.xl),
@@ -253,54 +253,198 @@ class DetailSesiScreen extends StatelessWidget {
   }
 }
 
-/// Lembar Buka Kasir: nama kasir (bebas, boleh kosong) +
-/// modal awal uang di laci.
-Future<void> showBukaKasirSheet(
+/// Nominal cepat di dialog Buka Kasir: nilai + label chip.
+const _chipNominalBukaKasir = <(int, String)>[
+  (100000, 'Rp 100K'),
+  (200000, 'Rp 200K'),
+  (500000, 'Rp 500K'),
+  (1000000, 'Rp 1M'),
+];
+
+/// Dialog Buka Kasir (v0.43.0 — contoh aplikasi Kasaba yang
+/// dikirim Adnan 2026-12-10): dialog di TENGAH layar, bukan
+/// lembar bawah. Ikon jam dalam lingkaran emerald, judul
+/// "Kasir Belum Dibuka", nama kasir opsional, kotak nominal
+/// besar yang bisa diketuk untuk mengetik sendiri, chip
+/// nominal cepat, tombol Buka Kasir, dan tautan ke halaman
+/// Sesi Kasir. Dialog bisa ditutup tanpa membuka kasir —
+/// penjualan tanpa sesi tetap boleh (aturan lama: tanpa sesi
+/// hanya peringatan, tidak pernah diblokir).
+///
+/// [onLihatSesi] dipanggil sesudah dialog ditutup bila kasir
+/// mengetuk tautan "Lihat sesi kasir yang aktif". Boleh null
+/// (mis. dialog dibuka dari halaman Sesi Kasir sendiri) —
+/// tautannya tetap menutup dialog dan memperlihatkan halaman
+/// itu, jadi tidak pernah jadi tautan mati.
+Future<void> showBukaKasirDialog(
   BuildContext context, {
   required void Function(String namaKasir, int modalAwal) onBuka,
+  VoidCallback? onLihatSesi,
 }) async {
   final namaCtrl = TextEditingController();
   final modalCtrl = TextEditingController();
-  String? error;
-  await showAppSheet<void>(
+  int bacaModal() => int.tryParse(modalCtrl.text.replaceAll('.', '')) ?? 0;
+  await showDialog<void>(
     context: context,
-    isScrollControlled: true,
     builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setSheet) {
-        return FormSheet(
-          title: 'Buka Kasir',
-          errorText: error,
-          saveLabel: 'Buka Kasir',
-          onSave: () {
-            final modal = int.tryParse(modalCtrl.text.replaceAll('.', '')) ?? 0;
-            if (modal < 0) {
-              setSheet(() => error = 'Modal awal tidak boleh negatif.');
-              return;
-            }
-            onBuka(namaCtrl.text.trim(), modal);
-            Navigator.of(ctx).pop();
-          },
-          children: [
-            const FormLabel('Nama kasir'),
-            TextField(
-              controller: namaCtrl,
-              decoration: const InputDecoration(hintText: 'Boleh kosong'),
-              textInputAction: TextInputAction.next,
+      builder: (ctx, setDialog) {
+        final modal = bacaModal();
+        return AlertDialog(
+          contentPadding: const EdgeInsets.fromLTRB(AppSpacing.xl, AppSpacing.xxl, AppSpacing.xl, AppSpacing.lg),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 84,
+                      height: 84,
+                      decoration: BoxDecoration(color: AppColors.accentSoft, shape: BoxShape.circle),
+                      child: Center(
+                        child: Container(
+                          width: 56,
+                          height: 56,
+                          decoration: const BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
+                          child: const Icon(Ikon.schedule_outlined, color: Colors.white, size: 30),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  Text('Kasir Belum Dibuka', textAlign: TextAlign.center, style: AppText.pageTitle.copyWith(color: AppColors.ink)),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text('Buka kasir untuk mulai transaksi', textAlign: TextAlign.center, style: AppText.body.copyWith(color: AppColors.muted)),
+                  const SizedBox(height: AppSpacing.xl),
+                  const FormLabel('Nama kasir (boleh kosong)'),
+                  TextField(
+                    controller: namaCtrl,
+                    decoration: const InputDecoration(hintText: 'Nama kasir'),
+                    textInputAction: TextInputAction.next,
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  // Kotak nominal besar: "Rp" tetap + kolom
+                  // ketik tanpa garis di sebelahnya; ketuk
+                  // kotak = fokus ke kolom (seluruh kotak
+                  // adalah permukaan TextField lewat Row ini).
+                  Container(
+                    decoration: BoxDecoration(color: AppColors.track, borderRadius: BorderRadius.circular(AppRadius.md)),
+                    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.lg),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text('Rp ', style: AppText.hero.copyWith(color: AppColors.accent)),
+                        Flexible(
+                          child: IntrinsicWidth(
+                            child: TextField(
+                              controller: modalCtrl,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: const [ThousandsFormatter()],
+                              style: AppText.hero.copyWith(color: AppColors.accent),
+                              decoration: InputDecoration(
+                                isCollapsed: true,
+                                filled: false,
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                errorBorder: InputBorder.none,
+                                focusedErrorBorder: InputBorder.none,
+                                hintText: '0',
+                                hintStyle: AppText.hero.copyWith(color: AppColors.accent.withValues(alpha: 0.4)),
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                              onChanged: (_) => setDialog(() {}),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  Row(
+                    children: [
+                      for (var i = 0; i < _chipNominalBukaKasir.length; i++) ...[
+                        if (i > 0) const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: _ChipNominalBukaKasir(
+                            label: _chipNominalBukaKasir[i].$2,
+                            terpilih: modal == _chipNominalBukaKasir[i].$1,
+                            onTap: () {
+                              modalCtrl.text = ThousandsFormatter.format(_chipNominalBukaKasir[i].$1);
+                              setDialog(() {});
+                            },
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.xl),
+                  PrimaryButton(
+                    label: 'Buka Kasir',
+                    icon: Ikon.lock_open_outlined,
+                    onPressed: () {
+                      onBuka(namaCtrl.text.trim(), bacaModal());
+                      Navigator.of(ctx).pop();
+                    },
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      onLihatSesi?.call();
+                    },
+                    icon: const Icon(Ikon.history, size: 18),
+                    label: const Text('Lihat sesi kasir yang aktif'),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: AppSpacing.lg),
-            const FormLabel('Modal awal di laci (Rp)'),
-            TextField(
-              controller: modalCtrl,
-              keyboardType: TextInputType.number,
-              inputFormatters: const [ThousandsFormatter()],
-              decoration: const InputDecoration(prefixText: 'Rp ', hintText: 'Uang kembalian yang disiapkan'),
-            ),
-          ],
+          ),
         );
       },
     ),
   );
   disposeControllersLater([namaCtrl, modalCtrl]);
+}
+
+/// Chip nominal cepat dialog Buka Kasir — bahasa visual
+/// AppChip (pill; terpilih = isi accent + teks putih) tapi
+/// lebarnya lentur mengikuti baris, dan TANPA ikon centang
+/// (aturan permanen Adnan). Tak terpilih = accentSoft +
+/// teks accentDark, seperti contoh Kasaba.
+class _ChipNominalBukaKasir extends StatelessWidget {
+  const _ChipNominalBukaKasir({required this.label, required this.terpilih, required this.onTap});
+  final String label;
+  final bool terpilih;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
+        child: Ink(
+          decoration: BoxDecoration(
+            color: terpilih ? AppColors.accent : AppColors.accentSoft,
+            borderRadius: BorderRadius.circular(AppRadius.pill),
+          ),
+          child: SizedBox(
+            height: 44,
+            child: Center(
+              child: Text(
+                label,
+                style: AppText.small.copyWith(fontWeight: FontWeight.w700, color: terpilih ? Colors.white : AppColors.accentDark),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Lembar Tutup Kasir: ringkasan sesi + hitung fisik.

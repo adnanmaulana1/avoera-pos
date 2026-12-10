@@ -1399,6 +1399,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     );
   }
 
+  /// Tombol "Buka" di pita halaman Kasir (v0.43.0): dialog
+  /// Buka Kasir yang sama dengan di halaman Sesi Kasir,
+  /// langsung di tempat — tautan di dalam dialog membuka
+  /// halaman Sesi Kasir.
+  void _bukaKasirDariKasir() {
+    showBukaKasirDialog(
+      context,
+      onBuka: _bukaSesi,
+      onLihatSesi: _openSesiKasir,
+    );
+  }
+
   void _openSesiKasir() => Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => SesiKasirScreen(
@@ -2583,7 +2595,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onCheckout: _checkout,
         onCetakStrukTerakhir: _cetakStrukTerakhir,
         sesiTerbuka: _sesiTerbuka != null,
-        onBukaKasir: _openSesiKasir,
+        onBukaKasir: _bukaKasirDariKasir,
         onTutupKasir: _tutupKasirDariKasir,
         promos: _promos,
         // Draf kasir (v0.16.0): nilai awal hanya dikirim
