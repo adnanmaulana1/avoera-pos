@@ -226,6 +226,16 @@ class DetailTransaksiScreen extends StatelessWidget {
                       ],
                     ),
                   ),
+                if (tx.namaKasir.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      children: [
+                        const Expanded(child: Text('Kasir', style: AppText.body)),
+                        Text(tx.namaKasir, style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                  ),
                 if (tx.tamu > 0)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 5),

@@ -22,6 +22,7 @@ class SesiKasirScreen extends StatelessWidget {
     required this.onBuka,
     required this.onTutup,
     this.onCetakLaporan,
+    this.namaKasirLogin,
   });
 
   final List<SesiKasir> sesi;
@@ -36,6 +37,11 @@ class SesiKasirScreen extends StatelessWidget {
   /// (v0.44.0). Null = lembar sukses tidak ditampilkan
   /// (mis. pratinjau/tes tanpa jalur cetak).
   final Future<String?> Function(SesiKasir sesi, RingkasanSesi ringkasan)? onCetakLaporan;
+
+  /// Nama kasir yang sedang login (v0.50.0). Terisi = nama di
+  /// halaman Buka Kasir terkunci ke nama ini; null = kolom
+  /// nama bebas seperti sebelumnya.
+  final String? namaKasirLogin;
 
   static String teksJam(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
@@ -141,7 +147,7 @@ class SesiKasirScreen extends StatelessWidget {
             PrimaryButton(
               label: 'Buka Kasir',
               icon: Ikon.lock_open_outlined,
-              onPressed: () => showBukaKasirDialog(context, onBuka: onBuka),
+              onPressed: () => showBukaKasirDialog(context, onBuka: onBuka, namaTerkunci: namaKasirLogin),
             ),
           ],
           const SizedBox(height: AppSpacing.xl),
@@ -177,7 +183,7 @@ class SesiKasirScreen extends StatelessWidget {
                                   children: [
                                     Text('${labelTgl(s.ditutupPada!)} · ${teksJam(s.dibukaPada)}–${teksJam(s.ditutupPada!)}', style: AppText.body.copyWith(fontWeight: FontWeight.w700, color: AppColors.ink)),
                                     Text(
-                                      '${s.namaKasir.isEmpty ? 'Tanpa nama kasir' : 'Kasir ${s.namaKasir}'} · ${r.jumlahTransaksi} transaksi · penjualan ${rupiah(r.totalPenjualan)}',
+                                      '${s.namaKasir.isEmpty ? 'Tanpa nama kasir' : 'Kasir ${s.namaKasir}'} · ${r.jumlahTransaksi} transaksi · penjualan ${rupiah(r.totalPenjualan)}${(s.ditutupOleh ?? '').isEmpty ? '' : ' · ditutup ${s.ditutupOleh}'}',
                                       style: AppText.caption.copyWith(color: AppColors.muted),
                                     ),
                                   ],
@@ -199,7 +205,7 @@ class SesiKasirScreen extends StatelessWidget {
             ),
           const SizedBox(height: AppSpacing.lg),
           Text(
-            'Catatan: sesi kasir tersimpan di perangkat ini (belum ikut sinkron). Uang yang seharusnya di laci = modal awal + penjualan tunai − pengeluaran dari laci. Angka sesi dihitung sejak kasir dibuka; angka Beranda dihitung per hari (pukul 00.00–24.00) — keduanya bisa berbeda bila ada penjualan sebelum kasir dibuka atau sesi melewati tengah malam.',
+            'Catatan: sesi kasir tersimpan di perangkat ini dan ikut sinkron ke perangkat lain. Uang yang seharusnya di laci = modal awal + penjualan tunai − pengeluaran dari laci. Angka sesi dihitung sejak kasir dibuka; angka Beranda dihitung per hari (pukul 00.00–24.00) — keduanya bisa berbeda bila ada penjualan sebelum kasir dibuka atau sesi melewati tengah malam.',
             style: AppText.caption.copyWith(color: AppColors.muted),
           ),
         ],
@@ -273,6 +279,10 @@ class DetailSesiScreen extends StatelessWidget {
                 BarisNilai(label: 'Ditutup', nilai: '${labelTgl(sesi.ditutupPada!)} ${SesiKasirScreen.teksJam(sesi.ditutupPada!)}'),
                 const GarisTipis(),
                 BarisNilai(label: 'Kasir', nilai: sesi.namaKasir.isEmpty ? '—' : sesi.namaKasir),
+                if ((sesi.ditutupOleh ?? '').isNotEmpty) ...[
+                  const GarisTipis(),
+                  BarisNilai(label: 'Ditutup oleh', nilai: sesi.ditutupOleh!),
+                ],
                 const GarisTipis(),
                 BarisNilai(label: 'Transaksi lunas', nilai: '${r.jumlahTransaksi} transaksi'),
                 const GarisTipis(),
@@ -356,21 +366,28 @@ Future<void> showBukaKasirDialog(
   BuildContext context, {
   required void Function(String namaKasir, int modalAwal) onBuka,
   VoidCallback? onLihatSesi,
+  String? namaTerkunci,
 }) {
   return Navigator.of(context).push(
     MaterialPageRoute<void>(
       fullscreenDialog: true,
-      builder: (_) => BukaKasirScreen(onBuka: onBuka, onLihatSesi: onLihatSesi),
+      builder: (_) => BukaKasirScreen(onBuka: onBuka, onLihatSesi: onLihatSesi, namaTerkunci: namaTerkunci),
     ),
   );
 }
 
 /// Halaman penuh Buka Kasir (v0.49.0).
 class BukaKasirScreen extends StatefulWidget {
-  const BukaKasirScreen({super.key, required this.onBuka, this.onLihatSesi});
+  const BukaKasirScreen({super.key, required this.onBuka, this.onLihatSesi, this.namaTerkunci});
 
   final void Function(String namaKasir, int modalAwal) onBuka;
   final VoidCallback? onLihatSesi;
+
+  /// Nama kasir yang sedang login (v0.50.0): terisi = nama
+  /// terkunci, tidak bisa diketik bebas — sesi tercatat atas
+  /// nama kasir yang login. Null = kolom nama bebas seperti
+  /// sebelumnya (login kasir tidak aktif).
+  final String? namaTerkunci;
 
   @override
   State<BukaKasirScreen> createState() => _BukaKasirScreenState();
@@ -430,12 +447,30 @@ class _BukaKasirScreenState extends State<BukaKasirScreen> {
                   const SizedBox(height: AppSpacing.xs),
                   Text('Buka kasir untuk mulai transaksi', textAlign: TextAlign.center, style: AppText.body.copyWith(color: AppColors.muted)),
                   const SizedBox(height: AppSpacing.xl),
-                  const FormLabel('Nama kasir (boleh kosong)'),
-                  TextField(
-                    controller: namaCtrl,
-                    decoration: const InputDecoration(hintText: 'Nama kasir'),
-                    textInputAction: TextInputAction.next,
-                  ),
+                  if (widget.namaTerkunci != null) ...[
+                    const FormLabel('Nama kasir'),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.md),
+                      decoration: BoxDecoration(color: AppColors.track, borderRadius: BorderRadius.circular(AppRadius.md)),
+                      child: Row(
+                        children: [
+                          const Icon(Ikon.person_outline, size: 20, color: AppColors.accentDark),
+                          const SizedBox(width: AppSpacing.md),
+                          Expanded(
+                            child: Text(widget.namaTerkunci!, style: AppText.body.copyWith(fontWeight: FontWeight.w700, color: AppColors.ink)),
+                          ),
+                          Text('Sesuai login', style: AppText.caption.copyWith(color: AppColors.muted)),
+                        ],
+                      ),
+                    ),
+                  ] else ...[
+                    const FormLabel('Nama kasir (boleh kosong)'),
+                    TextField(
+                      controller: namaCtrl,
+                      decoration: const InputDecoration(hintText: 'Nama kasir'),
+                      textInputAction: TextInputAction.next,
+                    ),
+                  ],
                   const SizedBox(height: AppSpacing.lg),
                   // Kotak nominal besar: "Rp" tetap + kolom
                   // ketik tanpa garis di sebelahnya; ketuk
@@ -497,7 +532,7 @@ class _BukaKasirScreenState extends State<BukaKasirScreen> {
                     label: 'Buka Kasir',
                     icon: Ikon.lock_open_outlined,
                     onPressed: () {
-                      widget.onBuka(namaCtrl.text.trim(), bacaModal());
+                      widget.onBuka(widget.namaTerkunci ?? namaCtrl.text.trim(), bacaModal());
                       Navigator.of(context).maybePop();
                     },
                   ),
@@ -757,6 +792,91 @@ Future<void> showKasirDitutupSheet(
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: Text('Lewati', style: AppText.body.copyWith(color: AppColors.muted)),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Pengingat tutup kasir (v0.50.0): sesi yang dibuka pada
+/// hari SEBELUMNYA dan belum ditutup dimunculkan menonjol
+/// sesudah login / aplikasi dibuka — akar keluhan berulang
+/// "kasir stuck": sesi menggantung berhari-hari, Buka Kasir
+/// terkunci, hitungan uang tercampur. Tombol utama langsung
+/// membuka lembar Tutup Kasir yang sudah ada; "Nanti" hanya
+/// menunda untuk jalan aplikasi ini (shell yang mengingat),
+/// pengingat muncul lagi saat aplikasi dibuka berikutnya —
+/// tidak bisa dimatikan permanen.
+Future<void> showPengingatTutupKasirSheet(
+  BuildContext context, {
+  required SesiKasir sesi,
+  required RingkasanSesi ringkasan,
+  required VoidCallback onTutupSekarang,
+  required VoidCallback onNanti,
+}) {
+  final nama = sesi.namaKasir.isEmpty ? 'Tanpa nama' : sesi.namaKasir;
+  return showAppSheet<void>(
+    context: context,
+    isDismissible: false,
+    builder: (ctx) => SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.xl, AppSpacing.lg, AppSpacing.xl, AppSpacing.lg),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(
+              width: 84,
+              height: 84,
+              decoration: BoxDecoration(color: AppColors.warning.withValues(alpha: 0.14), shape: BoxShape.circle),
+              child: Center(
+                child: Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(color: AppColors.warning, shape: BoxShape.circle),
+                  child: const Icon(Ikon.warning_amber_outlined, color: Colors.white, size: 30),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Text('Kasir Belum Ditutup', textAlign: TextAlign.center, style: AppText.pageTitle.copyWith(color: AppColors.ink)),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'Kasir $nama dari ${labelTgl(sesi.dibukaPada)} jam ${SesiKasirScreen.teksJam(sesi.dibukaPada)} belum ditutup. '
+            'Selama belum ditutup, kasir hari ini tidak bisa dibuka dan hitungan uangnya tercampur.',
+            textAlign: TextAlign.center,
+            style: AppText.body.copyWith(color: AppColors.muted),
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          Container(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(color: AppColors.track, borderRadius: BorderRadius.circular(AppRadius.md)),
+            child: Column(
+              children: [
+                _barisRingkasan('Modal awal', rupiah(sesi.modalAwal)),
+                _barisRingkasan('Penjualan sesi ini', rupiah(ringkasan.totalPenjualan)),
+                _barisRingkasan('Transaksi lunas', '${ringkasan.jumlahTransaksi} transaksi'),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          PrimaryButton(
+            label: 'Tutup Kasir Sekarang',
+            icon: Ikon.lock_outlined,
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              onTutupSekarang();
+            },
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          TextButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              onNanti();
+            },
+            child: Text('Nanti', style: AppText.body.copyWith(color: AppColors.muted)),
           ),
         ],
       ),

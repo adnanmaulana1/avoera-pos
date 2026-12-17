@@ -1,0 +1,247 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../data.dart';
+import '../theme.dart';
+import '../widgets.dart';
+import 'kelola_widgets.dart';
+import 'laporan_bersama.dart' show GarisTipis;
+import 'onboarding_screen.dart' show hashPin;
+import '../ikon.dart';
+
+/// Kelola Kasir (v0.50.0): pemilik menambah / mengubah /
+/// menghapus akun kasir login PIN dan mengatur PIN-nya.
+/// Dibuka dari Pengaturan; bila PIN pemilik terpasang, shell
+/// meminta PIN pemilik dulu sebelum halaman ini tampil.
+/// Selama daftar kasir kosong, layar login tidak pernah
+/// muncul — menambah kasir pertama mengaktifkan login di
+/// semua perangkat sesudah sinkron.
+class KelolaKasirScreen extends StatefulWidget {
+  const KelolaKasirScreen({
+    super.key,
+    required this.kasir,
+    required this.onTambah,
+    required this.onUbah,
+    required this.onHapus,
+  });
+
+  /// Daftar kasir yang sama dengan milik shell (referensi
+  /// sama) — perubahan lewat callback langsung terlihat.
+  final List<AkunKasir> kasir;
+  final ValueChanged<AkunKasir> onTambah;
+  final ValueChanged<AkunKasir> onUbah;
+  final ValueChanged<AkunKasir> onHapus;
+
+  @override
+  State<KelolaKasirScreen> createState() => _KelolaKasirScreenState();
+}
+
+class _KelolaKasirScreenState extends State<KelolaKasirScreen> {
+  Future<void> _formulir({AkunKasir? awal}) async {
+    final namaCtrl = TextEditingController(text: awal?.nama ?? '');
+    final pinCtrl = TextEditingController();
+    final ulangCtrl = TextEditingController();
+    String? error;
+    await showAppSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => FormSheet(
+          title: awal == null ? 'Tambah Kasir' : 'Ubah Kasir',
+          errorText: error,
+          saveLabel: awal == null ? 'Tambah Kasir' : 'Simpan',
+          onSave: () {
+            final nama = namaCtrl.text.trim();
+            final pin = pinCtrl.text.trim();
+            if (nama.isEmpty) {
+              setSheet(() => error = 'Nama kasir wajib diisi.');
+              return;
+            }
+            final namaSama = widget.kasir.any((k) => k.id != awal?.id && k.nama.toLowerCase() == nama.toLowerCase());
+            if (namaSama) {
+              setSheet(() => error = 'Sudah ada kasir bernama "$nama" — pakai nama lain supaya tidak tertukar.');
+              return;
+            }
+            // PIN wajib untuk kasir baru; saat mengubah, PIN
+            // kosong berarti PIN lama tetap dipakai (reset PIN
+            // = isi PIN baru di sini).
+            if (awal == null || pin.isNotEmpty) {
+              if (!RegExp(r'^\d{4}$').hasMatch(pin)) {
+                setSheet(() => error = 'PIN harus tepat 4 angka.');
+                return;
+              }
+              if (pin != ulangCtrl.text.trim()) {
+                setSheet(() => error = 'Ulangi PIN tidak sama.');
+                return;
+              }
+            }
+            if (awal == null) {
+              widget.onTambah(AkunKasir(nama: nama, pinHash: hashPin(pin)));
+            } else {
+              awal.nama = nama;
+              if (pin.isNotEmpty) awal.pinHash = hashPin(pin);
+              widget.onUbah(awal);
+            }
+            Navigator.of(ctx).pop();
+            tampilToast(context, awal == null ? 'Kasir "$nama" ditambahkan.' : 'Kasir "$nama" disimpan.', icon: Ikon.group);
+          },
+          children: [
+            const FormLabel('Nama kasir'),
+            TextField(
+              controller: namaCtrl,
+              decoration: const InputDecoration(hintText: 'Mis. Della'),
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.next,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            FormLabel(awal == null ? 'PIN kasir (4 angka)' : 'PIN baru (kosongkan bila tidak diganti)'),
+            TextField(
+              controller: pinCtrl,
+              keyboardType: TextInputType.number,
+              obscureText: true,
+              maxLength: 4,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(hintText: '4 angka'),
+              textInputAction: TextInputAction.next,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            const FormLabel('Ulangi PIN'),
+            TextField(
+              controller: ulangCtrl,
+              keyboardType: TextInputType.number,
+              obscureText: true,
+              maxLength: 4,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(hintText: 'Ketik ulang PIN'),
+            ),
+          ],
+        ),
+      ),
+    );
+    disposeControllersLater([namaCtrl, pinCtrl, ulangCtrl]);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _hapus(AkunKasir k) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus Kasir?'),
+        content: Text(
+          'Kasir "${k.nama}" dihapus dari daftar login, termasuk di perangkat lain sesudah sinkron. '
+          'Sesi dan transaksi lama atas namanya tetap tercatat. Bila daftar kasir jadi kosong, layar login tidak tampil lagi.',
+          style: AppText.body,
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Batal')),
+          PrimaryButton(label: 'Hapus Kasir', backgroundColor: AppColors.danger, onPressed: () => Navigator.of(ctx).pop(true)),
+        ],
+      ),
+    );
+    if (ok == true) {
+      widget.onHapus(k);
+      if (mounted) {
+        setState(() {});
+        tampilToast(context, 'Kasir "${k.nama}" dihapus.', icon: Ikon.delete_outline);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final _ = Theme.of(context);
+    final daftar = widget.kasir;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Kelola Kasir')),
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, paddingBawahAman(context)),
+        children: [
+          AppCard(
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(color: AppColors.accentSoft, borderRadius: BorderRadius.circular(AppRadius.sm)),
+                  child: const Icon(Ikon.group, color: AppColors.accentDark, size: 22),
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Text(
+                    daftar.isEmpty
+                        ? 'Belum ada kasir. Tambahkan kasir pertama untuk mengaktifkan login PIN di awal aplikasi — sesudah itu tiap shift jelas siapa yang pegang kasir.'
+                        : 'Kasir memilih nama + memasukkan PIN tiap aplikasi dibuka. Nama kasir yang login otomatis tercatat di sesi dan transaksi.',
+                    style: AppText.small.copyWith(color: AppColors.muted),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          if (daftar.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+              child: Text('Belum ada kasir.', textAlign: TextAlign.center, style: AppText.body.copyWith(color: AppColors.muted)),
+            )
+          else
+            AppCard(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.xs),
+              child: Column(
+                children: [
+                  for (var i = 0; i < daftar.length; i++) ...[
+                    if (i > 0) const GarisTipis(),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(color: AppColors.accentSoft, shape: BoxShape.circle),
+                            child: Center(
+                              child: Text(
+                                daftar[i].nama.trim().isEmpty ? '?' : daftar[i].nama.trim()[0].toUpperCase(),
+                                style: AppText.subtitle.copyWith(color: AppColors.accentDark, fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.md),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(daftar[i].nama, style: AppText.body.copyWith(fontWeight: FontWeight.w700, color: AppColors.ink)),
+                                Text('Login PIN 4 angka', style: AppText.caption.copyWith(color: AppColors.muted)),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Ubah kasir',
+                            icon: const Icon(Ikon.edit_outlined, size: 20),
+                            color: AppColors.accentDark,
+                            onPressed: () => _formulir(awal: daftar[i]),
+                          ),
+                          IconButton(
+                            tooltip: 'Hapus kasir',
+                            icon: const Icon(Ikon.delete_outline, size: 20),
+                            color: AppColors.danger,
+                            onPressed: () => _hapus(daftar[i]),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          const SizedBox(height: AppSpacing.xl),
+          PrimaryButton(
+            label: 'Tambah Kasir',
+            icon: Ikon.add,
+            onPressed: () => _formulir(),
+          ),
+        ],
+      ),
+    );
+  }
+}

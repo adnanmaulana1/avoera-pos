@@ -14,10 +14,16 @@ import '../ikon.dart';
 /// Terbuka sekali per sesi aplikasi; memasang PIN bersifat pilihan
 /// (bila PIN kosong, kasir langsung terbuka seperti biasa).
 class PinGateScreen extends StatefulWidget {
-  const PinGateScreen({super.key, required this.pinHash, required this.businessName, required this.onUnlock});
+  const PinGateScreen({super.key, required this.pinHash, required this.businessName, required this.onUnlock, this.judul = 'Kasir Terkunci', this.petunjuk = 'Masukkan PIN untuk membuka kasir'});
   final String pinHash;
   final String businessName;
   final VoidCallback onUnlock;
+
+  /// Teks gerbang bisa diganti pemakai lain (v0.50.0: gerbang
+  /// PIN pemilik sebelum membuka Kelola Kasir memakai layar
+  /// yang sama dengan judul berbeda). Bawaan = teks lama.
+  final String judul;
+  final String petunjuk;
 
   @override
   State<PinGateScreen> createState() => _PinGateScreenState();
@@ -145,7 +151,7 @@ class _PinGateScreenState extends State<PinGateScreen> with SingleTickerProvider
                     const SizedBox(height: AppSpacing.md),
                     Text(widget.businessName, textAlign: TextAlign.center, style: AppText.subtitle.copyWith(color: AppColors.ink), overflow: TextOverflow.ellipsis),
                     const SizedBox(height: AppSpacing.xs),
-                    Text('Kasir Terkunci', textAlign: TextAlign.center, style: AppText.small.copyWith(color: AppColors.accentDark, fontWeight: FontWeight.w600)),
+                    Text(widget.judul, textAlign: TextAlign.center, style: AppText.small.copyWith(color: AppColors.accentDark, fontWeight: FontWeight.w600)),
                     const SizedBox(height: 26),
                     AnimatedBuilder(
                       animation: _goyang,
@@ -167,7 +173,7 @@ class _PinGateScreenState extends State<PinGateScreen> with SingleTickerProvider
                     ),
                     const SizedBox(height: AppSpacing.md),
                     Text(
-                      _error ?? 'Masukkan PIN untuk membuka kasir',
+                      _error ?? widget.petunjuk,
                       textAlign: TextAlign.center,
                       style: AppText.small.copyWith(
                         color: gagal ? AppColors.danger : AppColors.muted,

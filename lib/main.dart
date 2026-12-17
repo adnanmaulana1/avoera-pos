@@ -48,6 +48,8 @@ import 'screens/margin_tipis_screen.dart';
 import 'screens/hpp_margin_screen.dart';
 import 'screens/pengunjung_screen.dart';
 import 'screens/sesi_kasir_screen.dart';
+import 'screens/login_kasir_screen.dart';
+import 'screens/kelola_kasir_screen.dart';
 import 'screens/struk_screen.dart';
 import 'screens/desain_struk_screen.dart';
 import 'struk.dart';
@@ -262,6 +264,23 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// Gerbang PIN kasir: terbuka sekali per sesi aplikasi.
   bool _kasirUnlocked = false;
 
+  // ---------- Login kasir PIN (v0.50.0) ----------
+  /// Daftar akun kasir (lokal + sinkron blob ekstra). KOSONG
+  /// = login kasir tidak aktif: tidak ada layar login,
+  /// aplikasi jalan persis seperti sebelum v0.50.0.
+  List<AkunKasir> _kasir = [];
+
+  /// Kasir yang sedang login pada jalan aplikasi ini. Nama
+  /// dan id-nya dicap ke sesi yang dibuka, sesi yang
+  /// ditutup, dan transaksi yang dilayani.
+  AkunKasir? _kasirLogin;
+
+  /// Pengingat tutup kasir sudah tampil pada jalan aplikasi
+  /// ini (v0.50.0): tombol "Nanti" menunda hanya sampai
+  /// aplikasi dibuka berikutnya / kasir berganti — tidak
+  /// bisa dimatikan permanen.
+  bool _pengingatSudahTampil = false;
+
   /// Animasi perayaan sesudah wizard pertama selesai.
   bool _celebrate = false;
 
@@ -308,6 +327,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     'x:sesi': {},
     'x:dapur': {},
     'x:pemasukan': {},
+    'x:kasir': {},
   };
 
   /// Bendera benda tunggal data ekstra (v0.22.0): true berarti
@@ -384,6 +404,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       if (mounted) {
         setState(() => _splashSelesai = true);
         _tawarkanUpdate();
+        _jadwalkanPengingatTutupKasir();
       }
     });
     // Penjaga tawaran pembaruan: mencoba lagi berkala —
@@ -442,6 +463,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       _hutang = data.hutang;
       _promos = data.promos;
       _sesi = data.sesi;
+      _kasir = data.kasir;
       // Rapikan sesi ganda warisan versi lama (v0.46.0).
       if (_rapikanSesiGanda()) LocalStore.saveSesi(_sesi);
       _kitchen = data.dapur;
@@ -511,6 +533,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _periksaStokNotifikasi();
     _cekUpdateOtomatis();
     if (_cloudAktif) _syncNow(diam: true);
+    _jadwalkanPengingatTutupKasir();
   }
 
   @override
@@ -1409,7 +1432,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // saat masih ada yang terbuka TIDAK membuat sesi baru —
     // cegah tumpukan sesi dari ketuk ganda / dua perangkat.
     if (_sesiTerbuka != null) return;
-    final s = SesiKasir(branchId: _settings.activeBranchId, dibukaPada: DateTime.now(), modalAwal: modalAwal, namaKasir: namaKasir);
+    // Login kasir aktif (v0.50.0): nama + id sesi terkunci
+    // ke kasir yang login, apa pun yang dikirim halaman
+    // Buka Kasir.
+    final s = SesiKasir(
+      branchId: _settings.activeBranchId,
+      dibukaPada: DateTime.now(),
+      modalAwal: modalAwal,
+      namaKasir: _kasirLogin?.nama ?? namaKasir,
+      kasirId: _kasirLogin?.id,
+    );
     setState(() => _sesi = [s, ..._sesi]);
     LocalStore.saveSesi(_sesi);
     _extraBerubah();
@@ -1421,6 +1453,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       s.tunaiFisik = tunaiFisik;
       s.pengeluaranLaci = pengeluaranLaci;
       s.catatan = catatan;
+      // Siapa yang menutup (v0.50.0): kasir yang sedang
+      // login — boleh beda orang dari yang membuka.
+      s.ditutupOleh = _kasirLogin?.nama;
     });
     LocalStore.saveSesi(_sesi);
     _extraBerubah();
@@ -1479,6 +1514,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       context,
       onBuka: _bukaSesi,
       onLihatSesi: _openSesiKasir,
+      namaTerkunci: _kasirLogin?.nama,
     );
   }
 
@@ -1493,9 +1529,145 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             onBuka: _bukaSesi,
             onTutup: _tutupSesi,
             onCetakLaporan: _cetakLaporanTutupKasir,
+            namaKasirLogin: _kasirLogin?.nama,
           ),
         ),
       );
+
+  // ---------- Login kasir PIN (v0.50.0) ----------
+
+  /// Login berhasil dari layar login: kasir dipegang shell
+  /// selama aplikasi jalan, lalu pengingat tutup kasir
+  /// diperiksa (sesi kemarin yang menggantung dimunculkan
+  /// ke kasir yang baru masuk shift).
+  void _kasirMasuk(AkunKasir k) {
+    setState(() => _kasirLogin = k);
+    _jadwalkanPengingatTutupKasir();
+  }
+
+  /// Ganti Kasir (drawer/sidebar): kembali ke layar login
+  /// TANPA menutup sesi yang sedang terbuka — sesi tetap
+  /// jalan, kasir berikutnya yang memegangnya. Pengingat
+  /// tutup kasir boleh tampil lagi untuk kasir yang baru.
+  void _gantiKasir() {
+    setState(() {
+      _kasirLogin = null;
+      _pengingatSudahTampil = false;
+    });
+  }
+
+  /// Simpan daftar kasir sesudah tambah/ubah/hapus dari
+  /// halaman Kelola Kasir: lokal + jadwal sinkron (sublist
+  /// ekstra 'kasir' ikut dirty-ID merge).
+  void _kasirBerubah() {
+    setState(() {});
+    LocalStore.saveKasir(_kasir);
+    _extraBerubah();
+  }
+
+  void _tambahKasir(AkunKasir k) {
+    // Mutasi di tempat: halaman Kelola Kasir memegang
+    // referensi daftar yang sama.
+    _kasir.add(k);
+    _kasirBerubah();
+  }
+
+  void _ubahKasir(AkunKasir k) {
+    // Kasir yang sedang login ikut nama barunya.
+    if (_kasirLogin?.id == k.id) _kasirLogin = k;
+    _kasirBerubah();
+  }
+
+  void _hapusKasir(AkunKasir k) {
+    _kasir.removeWhere((x) => x.id == k.id);
+    // Yang dihapus sedang login di perangkat ini → keluar
+    // ke layar login (atau tanpa login bila daftar kosong).
+    if (_kasirLogin?.id == k.id) _kasirLogin = null;
+    _kasirBerubah();
+  }
+
+  /// Buka Kelola Kasir dari Pengaturan. Bila PIN pemilik
+  /// terpasang, minta PIN pemilik dulu (gerbang yang sama
+  /// dengan gerbang kasir) — daftar kasir + PIN-nya urusan
+  /// pemilik, bukan kasir yang sedang bertugas.
+  void _openKelolaKasir() {
+    void buka() => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => KelolaKasirScreen(
+              kasir: _kasir,
+              onTambah: _tambahKasir,
+              onUbah: _ubahKasir,
+              onHapus: _hapusKasir,
+            ),
+          ),
+        );
+    if (_settings.pinHash.isEmpty) {
+      buka();
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (ctx) => Scaffold(
+          appBar: AppBar(title: const Text('Kelola Kasir')),
+          body: PinGateScreen(
+            pinHash: _settings.pinHash,
+            businessName: _settings.businessName,
+            judul: 'Khusus Pemilik',
+            petunjuk: 'Masukkan PIN pemilik untuk mengelola kasir',
+            onUnlock: () {
+              Navigator.of(ctx).pop();
+              buka();
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Jadwalkan pemeriksaan pengingat tutup kasir sesudah
+  /// frame ini (dipanggil sesudah muat, sesudah splash,
+  /// sesudah login, dan sesudah sinkron diterapkan — sesi
+  /// menggantung bisa baru tiba dari awan).
+  void _jadwalkanPengingatTutupKasir() {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _tampilkanPengingatTutupKasir());
+  }
+
+  /// Pengingat tutup kasir (v0.50.0): sesi terbuka di cabang
+  /// aktif yang dibuka pada hari kalender SEBELUMNYA
+  /// dimunculkan menonjol sekali per jalan aplikasi (atau
+  /// per login). Sesi yang dibuka hari ini tidak memicu.
+  /// Penjualan tidak pernah diblokir pengingat ini.
+  void _tampilkanPengingatTutupKasir() {
+    if (!mounted || _pengingatSudahTampil) return;
+    if (!_ready || !_splashSelesai || !_settings.onboarded) return;
+    // Masih di layar login → tunggu kasir masuk dulu;
+    // _kasirMasuk menjadwalkan pemeriksaan lagi.
+    if (_kasir.isNotEmpty && _kasirLogin == null) return;
+    // Ada halaman/lembar lain di atas shell → jangan
+    // menumpuk; pemeriksaan berikutnya (sinkron/login/
+    // aplikasi dibuka lagi) akan memunculkannya.
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    final s = _sesiTerbuka;
+    if (s == null) return;
+    final sekarang = DateTime.now();
+    final hariIni = DateTime(sekarang.year, sekarang.month, sekarang.day);
+    final hariBuka = DateTime(s.dibukaPada.year, s.dibukaPada.month, s.dibukaPada.day);
+    if (!hariBuka.isBefore(hariIni)) return;
+    _pengingatSudahTampil = true;
+    showPengingatTutupKasirSheet(
+      context,
+      sesi: s,
+      ringkasan: ringkasSesi(sesi: s, transactions: _transactions, expenses: _expenses),
+      onTutupSekarang: () => showTutupKasirSheet(
+        context,
+        sesi: s,
+        ringkasan: ringkasSesi(sesi: s, transactions: _transactions, expenses: _expenses),
+        onTutup: (f, l, c) => _tutupSesi(s, f, l, c),
+        onCetakLaporan: _cetakLaporanTutupKasir,
+      ),
+      onNanti: () {},
+    );
+  }
 
   /// Akhiri episode pemberitahuan: kunci dicabut dari daftar
   /// aktif, sehingga keadaan yang sama BOLEH memberitahu lagi
@@ -1955,6 +2127,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       setState(() {
         _index = 0;
         _kasirUnlocked = false;
+        _kasirLogin = null;
+        _pengingatSudahTampil = false;
         _celebrate = false;
         _laporanSinkron = [];
         _strukKotor = false;
@@ -2036,6 +2210,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       sesi: _sesi,
       dapur: _kitchen,
       pemasukan: _pemasukan,
+      kasir: _kasir,
       struk: _desainStruk,
       draft: _draftSekarang,
     );
@@ -2162,6 +2337,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           _sesi = ex.sesi;
           _kitchen = ex.dapur;
           _pemasukan = ex.pemasukan;
+          _kasir = ex.kasir;
+          // Kasir yang sedang login bisa saja dihapus dari
+          // perangkat lain — login di perangkat ini tetap
+          // dipegang sampai ganti kasir/aplikasi dibuka lagi
+          // (nama cap transaksi & sesi tetap benar).
           if (ex.struk != null) _desainStruk = ex.struk!;
           // Draf dari perangkat lain hanya diterapkan bila
           // keranjang di sini SEDANG KOSONG — pesanan yang
@@ -2207,6 +2387,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         LocalStore.saveMutasi(_mutasi);
         LocalStore.saveSesi(_sesi);
         LocalStore.savePemasukan(_pemasukan);
+        LocalStore.saveKasir(_kasir);
         LocalStore.saveStruk(_desainStruk);
         _tulisDraft();
         // Bagian ekstra terkirim utuh → perubahan lokal untuk
@@ -2234,6 +2415,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       _penandaSinkron.value++;
       if (mounted) setState(() => _syncStatus = hasil.adaGagal ? StatusSinkron.gagal : StatusSinkron.tersinkron);
       _periksaStokNotifikasi();
+      // Sesi menggantung bisa baru tiba dari awan (v0.50.0).
+      _jadwalkanPengingatTutupKasir();
       if (hasil.adaGagal) {
         final pertama = hasil.rincian.firstWhere((r) => !r.berhasil);
         _tambahNotifikasi(
@@ -2488,6 +2671,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         // dapur memakai 'Takeaway', tampilan memakai
         // 'Bungkus'.
         jenis: orderType == 'Takeaway' ? 'Bungkus' : 'Dine-in',
+        // Cap kasir (v0.50.0): kasir yang login; login tidak
+        // aktif → nama sesi yang terbuka; tidak ada keduanya
+        // → kosong seperti transaksi lama.
+        namaKasir: _kasirLogin?.nama ?? _sesiTerbuka?.namaKasir ?? '',
         branchId: _settings.activeBranchId,
         uuid: 'u${DateTime.now().millisecondsSinceEpoch}-$_orderCounter',
         // Rincian item disimpan sejak v0.10.6 supaya halaman
@@ -2656,6 +2843,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         muatInfoAwan: _cloudAktif ? () => intipAwan(_settings) : null,
       );
     }
+    // Login kasir PIN (v0.50.0): HANYA bila daftar kasir
+    // tidak kosong. Instalasi lama tanpa kasir tidak pernah
+    // melihat layar ini — aplikasi jalan persis seperti
+    // sebelumnya sampai pemilik menambahkan kasir pertama.
+    if (_kasir.isNotEmpty && _kasirLogin == null) {
+      return LoginKasirScreen(
+        kasir: _kasir,
+        businessName: _settings.businessName,
+        onLogin: _kasirMasuk,
+      );
+    }
     final screens = <Widget>[
       BerandaScreen(
         businessName: _settings.businessName,
@@ -2804,6 +3002,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onOpenStruk: _openDesainStruk,
         onResetTotal: _resetTotal,
         onHapusSemuaMenu: _hapusSemuaMenu,
+        jumlahKasir: _kasir.length,
+        onOpenKelolaKasir: _openKelolaKasir,
       ),
       // Menu khusus HPP & Margin (v0.26.0): halaman utama
       // kedelapan — masuk sidebar tablet & drawer HP lewat
@@ -2866,6 +3066,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     onOpenPin: _openPinSettings,
                     onOpenNotices: _openNotices,
                     onOpenAbout: () => showAppInfoDialog(context),
+                    namaKasirLogin: _kasirLogin?.nama,
+                    onGantiKasir: _kasir.isEmpty ? null : _gantiKasir,
                   ),
                   Expanded(child: _tumpukanLayar(screens)),
                 ],
@@ -2899,6 +3101,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             onOpenPin: _openPinSettings,
             onOpenNotices: _openNotices,
             onOpenAbout: () => showAppInfoDialog(context),
+            namaKasirLogin: _kasirLogin?.nama,
+            onGantiKasir: _kasir.isEmpty ? null : _gantiKasir,
           ),
           bottomNavigationBar: Builder(
             builder: (barCtx) => BarNavigasiBawah(
@@ -3048,6 +3252,8 @@ class _PhoneDrawer extends StatelessWidget {
     required this.onOpenPin,
     required this.onOpenNotices,
     required this.onOpenAbout,
+    this.namaKasirLogin,
+    this.onGantiKasir,
   });
   final int index;
 
@@ -3062,6 +3268,12 @@ class _PhoneDrawer extends StatelessWidget {
   final VoidCallback onOpenPin;
   final VoidCallback onOpenNotices;
   final VoidCallback onOpenAbout;
+
+  /// Login kasir PIN (v0.50.0): nama kasir yang sedang login
+  /// + jalan Ganti Kasir. Null = login tidak aktif, baris
+  /// pintasannya tidak tampil.
+  final String? namaKasirLogin;
+  final VoidCallback? onGantiKasir;
 
   @override
   Widget build(BuildContext context) {
@@ -3168,6 +3380,15 @@ class _PhoneDrawer extends StatelessWidget {
                 onOpenAbout();
               },
             ),
+            if (onGantiKasir != null)
+              _BarisPintasan(
+                icon: Ikon.logout,
+                label: namaKasirLogin == null ? 'Ganti Kasir' : 'Ganti Kasir · $namaKasirLogin',
+                onTap: () {
+                  Navigator.of(context).pop();
+                  onGantiKasir!();
+                },
+              ),
             const Spacer(),
             Padding(
               padding: const EdgeInsets.all(AppSpacing.xl),
@@ -3195,6 +3416,8 @@ class _SideBar extends StatelessWidget {
     required this.onOpenPin,
     required this.onOpenNotices,
     required this.onOpenAbout,
+    this.namaKasirLogin,
+    this.onGantiKasir,
   });
   final int index;
 
@@ -3211,6 +3434,10 @@ class _SideBar extends StatelessWidget {
   final VoidCallback onOpenPin;
   final VoidCallback onOpenNotices;
   final VoidCallback onOpenAbout;
+
+  /// Login kasir PIN (v0.50.0): lihat _PhoneDrawer.
+  final String? namaKasirLogin;
+  final VoidCallback? onGantiKasir;
 
   @override
   Widget build(BuildContext context) {
@@ -3300,6 +3527,12 @@ class _SideBar extends StatelessWidget {
                   _BarisPintasan(icon: Ikon.pin_outlined, label: 'PIN Kasir', onTap: onOpenPin),
                   _BarisPintasan(icon: Ikon.notifications_outlined, label: 'Pemberitahuan', badge: unreadCount, onTap: onOpenNotices),
                   _BarisPintasan(icon: Ikon.info_outlined, label: 'Info Aplikasi', onTap: onOpenAbout),
+                  if (onGantiKasir != null)
+                    _BarisPintasan(
+                      icon: Ikon.logout,
+                      label: namaKasirLogin == null ? 'Ganti Kasir' : 'Ganti Kasir · $namaKasirLogin',
+                      onTap: onGantiKasir!,
+                    ),
                 ],
               ),
             ),

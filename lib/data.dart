@@ -4,13 +4,13 @@ import 'package:avoera_pos/ikon.dart';
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.49.0';
+const appVersion = '0.50.0';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 95;
+const appBuild = 96;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -1021,6 +1021,7 @@ class TxRecord {
     this.namaPelanggan = '',
     this.bagianBayar = const [],
     this.jenis = '',
+    this.namaKasir = '',
   });
   final String id;
 
@@ -1073,6 +1074,7 @@ class TxRecord {
         namaPelanggan: namaPelanggan,
         bagianBayar: bagianBayar,
         jenis: jenis,
+        namaKasir: namaKasir,
       );
 
   /// Diskon promo yang dipakai pada transaksi ini (Rp, 0 =
@@ -1106,6 +1108,13 @@ class TxRecord {
   /// sebelum kolom ini ada.
   final String jenis;
 
+  /// Nama kasir yang melayani transaksi ini (v0.50.0, login
+  /// kasir PIN): dari kasir yang sedang login, atau nama
+  /// sesi kasir yang terbuka bila login tidak aktif. ''
+  /// untuk transaksi lama / tanpa nama — tampil di Detail
+  /// Transaksi bila terisi. TIDAK ikut hitungan uang apa pun.
+  final String namaKasir;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'total': total,
@@ -1125,6 +1134,7 @@ class TxRecord {
         'namaPelanggan': namaPelanggan,
         'bagianBayar': bagianBayar.map((b) => b.toJson()).toList(),
         'jenis': jenis,
+        'namaKasir': namaKasir,
       };
 
   factory TxRecord.fromJson(Map<String, dynamic> j) => TxRecord(
@@ -1150,6 +1160,7 @@ class TxRecord {
             .map((e) => BagianBayar.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList(),
         jenis: j['jenis'] as String? ?? '',
+        namaKasir: j['namaKasir'] as String? ?? '',
       );
 }
 
@@ -1394,14 +1405,43 @@ HasilPengunjung hitungPengunjung({
   return HasilPengunjung(totalTamu: totalTamu, txTercatat: txTercatat, totalTransaksi: totalTransaksi, terbanyak: terbanyak, perHari: perHari);
 }
 
+// ---------- Akun Kasir (login kasir PIN, v0.50.0) ----------
+
+/// Satu akun kasir untuk login di awal aplikasi (permintaan
+/// Adnan 2026-12-17: jelas siapa yang pegang kasir tiap
+/// shift, bukan nama ketik bebas). Daftar kasir dikelola
+/// pemilik di Pengaturan → Kelola Kasir; selama daftarnya
+/// KOSONG aplikasi berjalan persis seperti sebelumnya (tanpa
+/// layar login) — instalasi lama tidak terkunci sesudah
+/// update. PIN disimpan sebagai hash saja (pola hashPin yang
+/// sama dengan PIN pemilik), tidak pernah PIN mentah.
+/// Tersimpan lokal + ikut sinkron lewat blob ekstra sublist
+/// 'kasir', jadi daftar yang sama muncul di semua perangkat.
+class AkunKasir {
+  AkunKasir({String? id, required this.nama, required this.pinHash})
+      : id = id ?? 'k${DateTime.now().microsecondsSinceEpoch}';
+
+  final String id;
+  String nama;
+  String pinHash;
+
+  Map<String, dynamic> toJson() => {'id': id, 'nama': nama, 'pinHash': pinHash};
+
+  factory AkunKasir.fromJson(Map<String, dynamic> j) => AkunKasir(
+        id: j['id'] as String?,
+        nama: j['nama'] as String? ?? '',
+        pinHash: j['pinHash'] as String? ?? '',
+      );
+}
+
 // ---------- Sesi Kasir (Buka & Tutup Kasir, v0.15.0) ----------
 
 /// Satu sesi kasir: dibuka dengan modal awal, ditutup dengan
 /// hitung fisik uang di laci. Penjualan TIDAK pernah diblokir
 /// sesi — transaksi di luar sesi tetap tercatat, hanya tidak
 /// masuk ringkasan sesi mana pun (aturan Adnan: peringatan
-/// boleh, menghalangi jangan). Tersimpan LOKAL di perangkat
-/// (belum ikut sinkron, seperti pengeluaran & mutasi).
+/// boleh, menghalangi jangan). Tersimpan lokal + ikut sinkron
+/// lewat blob ekstra (sejak v0.22.0).
 class SesiKasir {
   SesiKasir({
     String? id,
@@ -1409,10 +1449,12 @@ class SesiKasir {
     required this.dibukaPada,
     required this.modalAwal,
     this.namaKasir = '',
+    this.kasirId,
     this.ditutupPada,
     this.tunaiFisik,
     this.pengeluaranLaci,
     this.catatan = '',
+    this.ditutupOleh,
   }) : id = id ?? 's${dibukaPada.microsecondsSinceEpoch}';
 
   final String id;
@@ -1421,12 +1463,24 @@ class SesiKasir {
   final int modalAwal;
   final String namaKasir;
 
+  /// Id akun kasir yang membuka sesi ini (v0.50.0, login
+  /// kasir PIN). null = dibuka tanpa login (nama ketik bebas)
+  /// atau sesi lama sebelum kolom ini ada.
+  final String? kasirId;
+
   /// null = sesi masih terbuka. Kolom-kolom tutup di bawah
   /// terisi saat sesi ditutup.
   DateTime? ditutupPada;
   int? tunaiFisik;
   int? pengeluaranLaci;
   String catatan;
+
+  /// Nama kasir yang menutup sesi ini (v0.50.0) — boleh orang
+  /// yang berbeda dari yang membuka (sesi menggantung sering
+  /// ditutup kasir shift berikutnya); yang penting tercatat
+  /// siapa yang menutup. null = ditutup tanpa login / sesi
+  /// lama / ditutup otomatis.
+  String? ditutupOleh;
 
   bool get terbuka => ditutupPada == null;
 
@@ -1444,10 +1498,12 @@ class SesiKasir {
         'dibukaPada': dibukaPada.toIso8601String(),
         'modalAwal': modalAwal,
         'namaKasir': namaKasir,
+        'kasirId': kasirId,
         'ditutupPada': ditutupPada?.toIso8601String(),
         'tunaiFisik': tunaiFisik,
         'pengeluaranLaci': pengeluaranLaci,
         'catatan': catatan,
+        'ditutupOleh': ditutupOleh,
       };
 
   factory SesiKasir.fromJson(Map<String, dynamic> j) => SesiKasir(
@@ -1456,10 +1512,12 @@ class SesiKasir {
         dibukaPada: DateTime.tryParse(j['dibukaPada'] as String? ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
         modalAwal: (j['modalAwal'] as num?)?.toInt() ?? 0,
         namaKasir: j['namaKasir'] as String? ?? '',
+        kasirId: j['kasirId'] as String?,
         ditutupPada: DateTime.tryParse(j['ditutupPada'] as String? ?? ''),
         tunaiFisik: (j['tunaiFisik'] as num?)?.toInt(),
         pengeluaranLaci: (j['pengeluaranLaci'] as num?)?.toInt(),
         catatan: j['catatan'] as String? ?? '',
+        ditutupOleh: j['ditutupOleh'] as String?,
       );
 }
 

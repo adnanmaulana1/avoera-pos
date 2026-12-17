@@ -120,6 +120,14 @@ void main() {
     await tester.pumpWidget(const KasirFnbApp());
     await tester.pumpAndSettle();
 
+    // Pengingat tutup kasir (v0.50.0): sesi yang bertahan
+    // dibuka 17 Nov (hari sebelumnya) → pengingat muncul;
+    // tunda dengan "Nanti".
+    if (find.text('Kasir Belum Ditutup').evaluate().isNotEmpty) {
+      await tester.tap(find.text('Nanti'));
+      await tester.pumpAndSettle();
+    }
+
     // Ke Pengaturan lewat sidebar: status sesi menampilkan
     // TANGGAL sesi yang bertahan (17 Nov), bukan jam saja.
     // Baris Sesi Kasir ada di tengah halaman — gulir dulu.

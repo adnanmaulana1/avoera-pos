@@ -112,6 +112,14 @@ void main() {
 
     await tester.pumpWidget(const KasirFnbApp());
     await tester.pumpAndSettle();
+    // Pengingat tutup kasir (v0.50.0): sesi uji dibuka
+    // 10 Des (hari sebelumnya) → pengingat muncul menonjol;
+    // tunda dengan "Nanti" supaya alur balapan sinkron ini
+    // berjalan seperti semula.
+    if (find.text('Kasir Belum Ditutup').evaluate().isNotEmpty) {
+      await tester.tap(find.text('Nanti'));
+      await tester.pumpAndSettle();
+    }
     // Sinkron awal aplikasi memanggil jahitan — selesaikan
     // dengan keadaan awal (sesi terbuka).
     expect(panggilan, isNotEmpty, reason: 'sinkron awal harus memanggil jahitan');

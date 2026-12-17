@@ -69,7 +69,8 @@ List<String> idHantuDiServer({required Set<String> idServer, required Set<String
 /// Disimpan sebagai SATU baris blob id 'extras' di tabel
 /// avoera_settings yang sudah ada — tanpa tabel baru di server.
 /// Isinya: promo, pengeluaran, hutang, mutasi stok, sesi
-/// kasir, antrean dapur, desain struk, dan draf keranjang.
+/// kasir, antrean dapur, pemasukan, daftar akun kasir
+/// (v0.50.0), desain struk, dan draf keranjang.
 /// Notifikasi SENGAJA tidak ikut: isinya peringatan yang dibuat
 /// otomatis di tiap perangkat dari datanya (datanya sendiri
 /// sudah tersinkron, jadi peringatannya muncul sendiri).
@@ -82,6 +83,7 @@ class DataEkstra {
     this.sesi = const [],
     this.dapur = const [],
     this.pemasukan = const [],
+    this.kasir = const [],
     this.struk,
     this.draft,
   });
@@ -93,10 +95,16 @@ class DataEkstra {
   final List<SesiKasir> sesi;
   final List<KitchenOrder> dapur;
   final List<Pemasukan> pemasukan;
+
+  /// Daftar akun kasir login PIN (v0.50.0) — sublist ekstra
+  /// seperti yang lain, ikut pelacakan dirty-ID (v0.41.0)
+  /// supaya edit lokal (tambah/ubah/hapus kasir, reset PIN)
+  /// tidak ditimpa salinan server.
+  final List<AkunKasir> kasir;
   final DesainStruk? struk;
   final DraftKasir? draft;
 
-  int get jumlah => promos.length + expenses.length + hutang.length + mutasi.length + sesi.length + dapur.length + pemasukan.length;
+  int get jumlah => promos.length + expenses.length + hutang.length + mutasi.length + sesi.length + dapur.length + pemasukan.length + kasir.length;
 
   Map<String, dynamic> toJson() => {
         'promos': [for (final p in promos) p.toJson()],
@@ -106,6 +114,7 @@ class DataEkstra {
         'sesi': [for (final s in sesi) s.toJson()],
         'dapur': [for (final d in dapur) d.toJson()],
         'pemasukan': [for (final p in pemasukan) p.toJson()],
+        'kasir': [for (final k in kasir) k.toJson()],
         if (struk != null) 'struk': struk!.toJson(),
         if (draft != null) 'draft': draft!.toJson(),
       };
@@ -124,6 +133,9 @@ class DataEkstra {
         sesi: _daftar(j, 'sesi', SesiKasir.fromJson),
         dapur: _daftar(j, 'dapur', KitchenOrder.fromJson),
         pemasukan: _daftar(j, 'pemasukan', Pemasukan.fromJson),
+        // Blob lama (sebelum v0.50.0) tidak punya kunci
+        // 'kasir' → daftar kosong, login tidak aktif.
+        kasir: _daftar(j, 'kasir', AkunKasir.fromJson),
         struk: j['struk'] is Map ? DesainStruk.fromJson((j['struk'] as Map).cast<String, dynamic>()) : null,
         draft: j['draft'] is Map ? DraftKasir.fromJson((j['draft'] as Map).cast<String, dynamic>()) : null,
       );
@@ -184,6 +196,7 @@ DataEkstra gabungEkstra({
     sesi: per('sesi', lokal.sesi, server.sesi, (s) => s.id),
     dapur: per('dapur', lokal.dapur, server.dapur, (d) => d.id),
     pemasukan: per('pemasukan', lokal.pemasukan, server.pemasukan, (p) => p.id),
+    kasir: per('kasir', lokal.kasir, server.kasir, (k) => k.id),
     struk: strukKotor ? (lokal.struk ?? server.struk) : (server.struk ?? lokal.struk),
     draft: draftKotor ? (lokal.draft ?? server.draft) : (server.draft ?? lokal.draft),
   );
@@ -212,6 +225,7 @@ Map<String, Set<String>> ekstraKotorDariSnapshot({required DataEkstra lokal, req
     'x:sesi': per(lokal.sesi, snapshot.sesi, (s) => s.id, (s) => s.toJson()),
     'x:dapur': per(lokal.dapur, snapshot.dapur, (d) => d.id, (d) => d.toJson()),
     'x:pemasukan': per(lokal.pemasukan, snapshot.pemasukan, (p) => p.id, (p) => p.toJson()),
+    'x:kasir': per(lokal.kasir, snapshot.kasir, (k) => k.id, (k) => k.toJson()),
   };
 }
 
@@ -225,6 +239,7 @@ Map<String, Set<String>> dikenalEkstra(DataEkstra g) => {
       'x:sesi': {for (final s in g.sesi) s.id},
       'x:dapur': {for (final d in g.dapur) d.id},
       'x:pemasukan': {for (final p in g.pemasukan) p.id},
+      'x:kasir': {for (final k in g.kasir) k.id},
     };
 
 class HasilSinkron {

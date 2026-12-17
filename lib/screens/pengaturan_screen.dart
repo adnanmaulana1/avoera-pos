@@ -51,6 +51,8 @@ class PengaturanScreen extends StatelessWidget {
     this.onOpenStruk,
     this.onResetTotal,
     this.onHapusSemuaMenu,
+    this.jumlahKasir = 0,
+    this.onOpenKelolaKasir,
   });
 
   final String businessName;
@@ -135,6 +137,11 @@ class PengaturanScreen extends StatelessWidget {
   /// Hapus Semua Menu saja (v0.37.0): menu & resep hilang,
   /// transaksi/bahan/laporan utuh. Beda dengan Reset Total.
   final void Function()? onHapusSemuaMenu;
+
+  /// Kelola Kasir login PIN (v0.50.0): jumlah akun kasir +
+  /// pintunya. Null = baris tidak tampil (konstruksi lama).
+  final int jumlahKasir;
+  final VoidCallback? onOpenKelolaKasir;
 
   @override
   Widget build(BuildContext context) {
@@ -255,11 +262,24 @@ class PengaturanScreen extends StatelessWidget {
         const SizedBox(height: AppSpacing.sm),
         AppCard(
           padding: EdgeInsets.zero,
-          child: _SettingRow(
-            icon: Ikon.pin_outlined,
-            label: 'PIN Kasir',
-            value: pinSet ? 'Sudah diatur' : 'Belum diatur',
-            onTap: onOpenPinSettings,
+          child: Column(
+            children: [
+              _SettingRow(
+                icon: Ikon.pin_outlined,
+                label: 'PIN Kasir',
+                value: pinSet ? 'Sudah diatur' : 'Belum diatur',
+                onTap: onOpenPinSettings,
+              ),
+              if (onOpenKelolaKasir != null) ...[
+                const Divider(height: 1, indent: 68),
+                _SettingRow(
+                  icon: Ikon.group,
+                  label: 'Kelola Kasir',
+                  value: jumlahKasir == 0 ? 'Belum ada — login mati' : '$jumlahKasir kasir',
+                  onTap: onOpenKelolaKasir!,
+                ),
+              ],
+            ],
           ),
         ),
         const SizedBox(height: AppSpacing.xl),
