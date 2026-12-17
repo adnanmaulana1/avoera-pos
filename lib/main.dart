@@ -2397,7 +2397,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           _draftKotor = false;
           // Potret baru (v0.41.0): hasil gabungan yang baru
           // diterapkan = dasar kotor sinkron berikutnya.
-          _ekstraSnapshot = hasil.extras;
+          // Salinan dalam (v0.50.1) — lihat potretEkstra:
+          // potret tidak boleh berbagi objek dengan data
+          // hidup di atas, atau mutasi lokal berikutnya
+          // (tutup kasir, edit pengeluaran) tidak terdeteksi
+          // kotor dan ditimpa salinan lama server.
+          _ekstraSnapshot = potretEkstra(hasil.extras!);
         }
       }
       // Rapikan sesi ganda hasil gabungan (v0.46.0): dua

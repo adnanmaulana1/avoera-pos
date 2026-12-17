@@ -202,6 +202,20 @@ DataEkstra gabungEkstra({
   );
 }
 
+/// Potret data ekstra hasil gabungan yang baru diterapkan —
+/// dasar perbandingan kotor pada sinkron berikutnya
+/// (v0.41.0). WAJIB salinan dalam (v0.50.1): daftar data
+/// hidup shell diisi dari objek hasil gabungan yang sama,
+/// jadi potret yang hanya menunjuk objek itu ikut berubah
+/// saat data hidup diubah di tempat (mis. _tutupSesi
+/// mengubah ditutupPada) — perbandingan kotor lalu melihat
+/// "tidak ada yang berubah" dan gabungan berikutnya
+/// mengambil salinan lama server. Kejadian nyata
+/// 2026-12-17: kasir yang baru ditutup muncul terbuka lagi
+/// tepat di jeda sinkron 2 detik. Salinan lewat JSON
+/// memastikan tidak ada objek bersama dengan data hidup.
+DataEkstra potretEkstra(DataEkstra hasil) => DataEkstra.fromJson(hasil.toJson());
+
 /// Id data ekstra yang BERUBAH di perangkat ini sejak
 /// sinkron terakhir (v0.41.0): bandingkan [lokal] dengan
 /// [snapshot] — hasil gabungan yang diterapkan pada sinkron
