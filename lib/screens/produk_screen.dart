@@ -33,6 +33,7 @@ class ProdukScreen extends StatefulWidget {
     this.onTambahKategori,
     this.onUbahNamaKategori,
     this.onHapusKategori,
+    this.bolehKelola = true,
   });
 
   final List<MenuItem> menus;
@@ -58,6 +59,12 @@ class ProdukScreen extends StatefulWidget {
   final ValueChanged<String>? onTambahKategori;
   final void Function(String lama, String baru)? onUbahNamaKategori;
   final ValueChanged<String>? onHapusKategori;
+
+  /// Role Owner/Kasir (v0.52.0): false = kasir biasa, Produk
+  /// lihat saja — tambah/ubah/hapus menu, edit harga massal,
+  /// ekspor/impor, resep, bundle, label, kelola kategori
+  /// semuanya disembunyikan.
+  final bool bolehKelola;
 
   @override
   State<ProdukScreen> createState() => _ProdukScreenState();
@@ -390,18 +397,20 @@ class _ProdukScreenState extends State<ProdukScreen> {
       offset: const Offset(0, 6),
       constraints: const BoxConstraints(minWidth: 256, maxWidth: 292),
       itemBuilder: (_) => [
-        butir('massal', Ikon.percent_outlined, 'Edit Harga Massal'),
+        if (widget.bolehKelola) butir('massal', Ikon.percent_outlined, 'Edit Harga Massal'),
         butir('bahan', Ikon.inventory_outlined, 'Tampilkan Bahan Baku', aktif: _tampilBahan),
-        butir('pilih', Ikon.fact_check_outlined, 'Pilih Produk'),
-        const PopupMenuDivider(),
-        butir('ekspor', Ikon.save_alt, 'Ekspor Data'),
-        butir('impor', Ikon.upload_file_outlined, 'Impor Data'),
-        const PopupMenuDivider(),
-        butir('resep', Ikon.restaurant_menu_outlined, 'Resep'),
-        butir('bundle', Ikon.card_giftcard_outlined, 'Bundle'),
-        butir('ojol', Ikon.delivery_dining_outlined, 'Tampilkan Harga Ojol', aktif: _tampilOjol),
-        butir('label', Ikon.print_outlined, 'Cetak Label Harga'),
-        butir('kategori', Ikon.local_offer_outlined, 'Kelola Kategori'),
+        if (widget.bolehKelola) ...[
+          butir('pilih', Ikon.fact_check_outlined, 'Pilih Produk'),
+          const PopupMenuDivider(),
+          butir('ekspor', Ikon.save_alt, 'Ekspor Data'),
+          butir('impor', Ikon.upload_file_outlined, 'Impor Data'),
+          const PopupMenuDivider(),
+          butir('resep', Ikon.restaurant_menu_outlined, 'Resep'),
+          butir('bundle', Ikon.card_giftcard_outlined, 'Bundle'),
+          butir('ojol', Ikon.delivery_dining_outlined, 'Tampilkan Harga Ojol', aktif: _tampilOjol),
+          butir('label', Ikon.print_outlined, 'Cetak Label Harga'),
+          butir('kategori', Ikon.local_offer_outlined, 'Kelola Kategori'),
+        ],
       ],
     );
     return Stack(
@@ -457,13 +466,15 @@ class _ProdukScreenState extends State<ProdukScreen> {
                       AppCard(
                         margin: const EdgeInsets.only(bottom: AppSpacing.md),
                         padding: const EdgeInsets.all(AppSpacing.md),
-                        onTap: () {
-                          if (_modePilih) {
-                            setState(() => _terpilih.contains(m.id) ? _terpilih.remove(m.id) : _terpilih.add(m.id));
-                          } else {
-                            _bukaEditor(m);
-                          }
-                        },
+                        onTap: widget.bolehKelola
+                            ? () {
+                                if (_modePilih) {
+                                  setState(() => _terpilih.contains(m.id) ? _terpilih.remove(m.id) : _terpilih.add(m.id));
+                                } else {
+                                  _bukaEditor(m);
+                                }
+                              }
+                            : null,
                         child: Row(
                           children: [
                             if (_modePilih) ...[
@@ -625,12 +636,13 @@ class _ProdukScreenState extends State<ProdukScreen> {
                   ),
                   const SizedBox(height: AppSpacing.md),
                 ],
-                FloatingActionButton(
-                  heroTag: 'tambahProduk',
-                  onPressed: () => _bukaEditor(null),
-                  tooltip: 'Tambah Produk',
-                  child: const Icon(Ikon.add),
-                ),
+                if (widget.bolehKelola)
+                  FloatingActionButton(
+                    heroTag: 'tambahProduk',
+                    onPressed: () => _bukaEditor(null),
+                    tooltip: 'Tambah Produk',
+                    child: const Icon(Ikon.add),
+                  ),
               ],
             ),
           ),

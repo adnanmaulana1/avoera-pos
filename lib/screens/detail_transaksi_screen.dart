@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../data.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import '../ikon.dart';
+import 'onboarding_screen.dart' show hashPin;
 
 /// Halaman detail satu transaksi — dibuka dengan mengetuk
 /// baris di Riwayat Transaksi (permintaan Adnan 2026-11-15).
@@ -14,7 +16,7 @@ import '../ikon.dart';
 /// (sebelumnya yang tersimpan hanya jumlah item) — transaksi
 /// lama menampilkan jumlah item + catatan jujur.
 class DetailTransaksiScreen extends StatelessWidget {
-  const DetailTransaksiScreen({super.key, required this.tx, this.branchName = '', this.onLihatStruk, this.onUbahStatusTx});
+  const DetailTransaksiScreen({super.key, required this.tx, this.branchName = '', this.onLihatStruk, this.onUbahStatusTx, this.mintaPinOwner});
 
   final TxRecord tx;
   final String branchName;
@@ -27,6 +29,12 @@ class DetailTransaksiScreen extends StatelessWidget {
   /// baru ('Batal'/'Refund') sesudah pengguna mengonfirmasi.
   /// Null = tombol kelola tidak tampil.
   final void Function(TxRecord tx, String statusBaru)? onUbahStatusTx;
+
+  /// Gerbang PIN Owner (v0.52.0): bila diisi, Batal/Refund
+  /// hanya jalan sesudah fungsi ini mengembalikan true
+  /// (kasir meminta PIN Owner saat itu juga). Null / langsung
+  /// true = Owner yang login atau tanpa akun sama sekali.
+  final Future<bool> Function()? mintaPinOwner;
 
   static const _bulan = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
@@ -291,6 +299,12 @@ class DetailTransaksiScreen extends StatelessWidget {
   Future<void> _konfirmasi(BuildContext context, String statusBaru) async {
     final jadi = await showKonfirmasiStatusTx(context, tx: tx, statusBaru: statusBaru);
     if (!jadi || !context.mounted) return;
+    // Kasir biasa: minta PIN Owner dulu (v0.52.0). PIN salah /
+    // dibatalkan = transaksi tidak berubah, tetap di halaman ini.
+    if (mintaPinOwner != null) {
+      final lolos = await mintaPinOwner!();
+      if (!lolos || !context.mounted) return;
+    }
     onUbahStatusTx!(tx, statusBaru);
     if (context.mounted) Navigator.of(context).pop();
   }
@@ -370,5 +384,63 @@ Future<bool> showKonfirmasiStatusTx(BuildContext context, {required TxRecord tx,
       ],
     ),
   );
+  return hasil ?? false;
+}
+
+/// Dialog PIN Owner untuk Batal/Refund oleh kasir (v0.52.0):
+/// Owner memasukkan PIN akunnya saat itu juga. [cocok]
+/// menerima HASH PIN (pola hashPin yang sama dengan login)
+/// dan menjawab apakah cocok dengan akun Owner mana pun.
+/// PIN salah ditolak dengan pesan jelas dan dialog tetap
+/// terbuka untuk dicoba lagi; tombol Batal menutup tanpa
+/// mengubah transaksi.
+Future<bool> showPinOwnerDialog(BuildContext context, {required bool Function(String pinHash) cocok}) async {
+  final ctrl = TextEditingController();
+  String? error;
+  final hasil = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDlg) => AlertDialog(
+        title: const Text('PIN Owner'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Batal atau refund transaksi khusus Owner. Minta Owner memasukkan PIN akunnya untuk melanjutkan.',
+              style: AppText.body,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            TextField(
+              controller: ctrl,
+              keyboardType: TextInputType.number,
+              obscureText: true,
+              maxLength: 4,
+              autofocus: true,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: InputDecoration(
+                hintText: 'PIN Owner (4 angka)',
+                errorText: error,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Batal')),
+          PrimaryButton(
+            label: 'Lanjutkan',
+            onPressed: () {
+              if (cocok(hashPin(ctrl.text.trim()))) {
+                Navigator.of(ctx).pop(true);
+              } else {
+                setDlg(() => error = 'PIN Owner salah — transaksi tidak berubah.');
+              }
+            },
+          ),
+        ],
+      ),
+    ),
+  );
+  disposeControllersLater([ctrl]);
   return hasil ?? false;
 }

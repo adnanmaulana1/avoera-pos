@@ -241,6 +241,9 @@ class _LoginKasirScreenState extends State<LoginKasirScreen> with SingleTickerPr
                   style: AppText.body.copyWith(fontWeight: FontWeight.w700, color: AppColors.ink),
                 ),
               ),
+              // Peran akun (v0.52.0) — jelas sejak layar login
+              // siapa Owner, siapa Kasir.
+              Text(k.labelPeran, style: AppText.caption.copyWith(color: AppColors.muted)),
             ],
           ),
         ),

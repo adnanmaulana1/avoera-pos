@@ -4,13 +4,13 @@ import 'package:avoera_pos/ikon.dart';
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.51.0';
+const appVersion = '0.52.0';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 98;
+const appBuild = 99;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -1445,21 +1445,76 @@ HasilPengunjung hitungPengunjung({
 /// Tersimpan lokal + ikut sinkron lewat blob ekstra sublist
 /// 'kasir', jadi daftar yang sama muncul di semua perangkat.
 class AkunKasir {
-  AkunKasir({String? id, required this.nama, required this.pinHash})
-      : id = id ?? 'k${DateTime.now().microsecondsSinceEpoch}';
+  AkunKasir({String? id, required this.nama, required this.pinHash, String peran = peranKasir})
+      : id = id ?? 'k${DateTime.now().microsecondsSinceEpoch}',
+        peran = peran == peranOwner ? peranOwner : peranKasir;
+
+  /// Nilai peran (v0.52.0): Owner memegang semua halaman &
+  /// pengaturan; Kasir fokus jualan, buka/tutup kasir, dapur.
+  static const peranOwner = 'owner';
+  static const peranKasir = 'kasir';
 
   final String id;
   String nama;
   String pinHash;
 
-  Map<String, dynamic> toJson() => {'id': id, 'nama': nama, 'pinHash': pinHash};
+  /// 'owner' atau 'kasir' (v0.52.0). Akun lama sebelum versi
+  /// ini tidak punya field peran di JSON → terbaca 'kasir'.
+  String peran;
+
+  bool get isOwner => peran == peranOwner;
+  String get labelPeran => isOwner ? 'Owner' : 'Kasir';
+
+  Map<String, dynamic> toJson() => {'id': id, 'nama': nama, 'pinHash': pinHash, 'peran': peran};
 
   factory AkunKasir.fromJson(Map<String, dynamic> j) => AkunKasir(
         id: j['id'] as String?,
         nama: j['nama'] as String? ?? '',
         pinHash: j['pinHash'] as String? ?? '',
+        peran: j['peran'] as String? ?? peranKasir,
       );
 }
+
+/// Apakah daftar akun punya minimal satu Owner (v0.52.0).
+bool adaOwnerAkun(List<AkunKasir> daftar) => daftar.any((k) => k.isOwner);
+
+/// Alasan penolakan menghapus akun [target], atau null bila
+/// boleh (v0.52.0). Dua pagar: Owner terakhir tidak bisa
+/// dihapus (aplikasi tidak boleh terkunci tanpa Owner), dan
+/// akun yang sedang login tidak bisa menghapus dirinya.
+String? alasanTolakHapusAkun(List<AkunKasir> daftar, AkunKasir target, {String? loginId}) {
+  if (loginId != null && target.id == loginId) {
+    return 'Akun yang sedang login tidak bisa menghapus dirinya sendiri. Ganti Kasir dulu, lalu hapus dari akun Owner lain.';
+  }
+  if (target.isOwner && daftar.where((k) => k.isOwner).length <= 1) {
+    return 'Ini Owner satu-satunya — tidak bisa dihapus. Buat akun Owner lain dulu.';
+  }
+  return null;
+}
+
+/// Alasan penolakan mengubah peran [target] menjadi
+/// [peranBaru], atau null bila boleh (v0.52.0). Menurunkan
+/// Owner terakhir jadi Kasir ditolak, begitu juga akun yang
+/// sedang login menurunkan dirinya sendiri.
+String? alasanTolakUbahPeran(List<AkunKasir> daftar, AkunKasir target, String peranBaru, {String? loginId}) {
+  if (peranBaru == target.peran) return null;
+  if (target.isOwner && peranBaru != AkunKasir.peranOwner) {
+    if (loginId != null && target.id == loginId) {
+      return 'Akun yang sedang login tidak bisa menurunkan dirinya sendiri jadi Kasir. Ganti Kasir dulu, lalu ubah dari akun Owner lain.';
+    }
+    if (daftar.where((k) => k.isOwner).length <= 1) {
+      return 'Ini Owner satu-satunya — tidak bisa diturunkan jadi Kasir. Buat akun Owner lain dulu.';
+    }
+  }
+  return null;
+}
+
+/// PIN yang dimasukkan cocok dengan PIN akun Owner mana pun
+/// yang terdaftar? Dipakai gerbang Batal/Refund oleh kasir
+/// (v0.52.0) — [pinHash] adalah hash pola yang sama dengan
+/// login (hashPin), bukan PIN mentah.
+bool pinOwnerCocok(List<AkunKasir> daftar, String pinHash) =>
+    pinHash.isNotEmpty && daftar.any((k) => k.isOwner && k.pinHash == pinHash);
 
 // ---------- Sesi Kasir (Buka & Tutup Kasir, v0.15.0) ----------
 

@@ -31,6 +31,7 @@ class BerandaScreen extends StatefulWidget {
     required this.onOpenRiwayat,
     this.infoUpdate,
     this.onTapUpdate,
+    this.aksesPenuh = true,
   });
 
   final String businessName;
@@ -58,6 +59,12 @@ class BerandaScreen extends StatefulWidget {
   /// di cangkang utama.
   final InfoUpdate? infoUpdate;
   final VoidCallback? onTapUpdate;
+
+  /// Role Owner/Kasir (v0.52.0): false = kasir biasa — ubin
+  /// jalan pintas ke halaman khusus Owner (Laporan, Atur
+  /// Stok) disembunyikan dan grafik tidak membuka Laporan.
+  /// Angka ringkasan hari ini tetap tampil untuk kasir.
+  final bool aksesPenuh;
 
   @override
   State<BerandaScreen> createState() => _BerandaScreenState();
@@ -110,10 +117,10 @@ class _BerandaScreenState extends State<BerandaScreen> {
     final tiles = <(IconData, String, VoidCallback)>[
       if (widget.kitchenEnabled) (Ikon.soup_kitchen_outlined, 'Dapur', () => widget.onNavigate(3)),
       (Ikon.inventory_2_outlined, 'Produk', () => widget.onNavigate(2)),
-      (Ikon.bar_chart_outlined, 'Laporan', () => widget.onNavigate(4)),
+      if (widget.aksesPenuh) (Ikon.bar_chart_outlined, 'Laporan', () => widget.onNavigate(4)),
       (Ikon.inventory_outlined, 'Stok Bahan', () => widget.onNavigate(5)),
       (Ikon.settings_outlined, 'Pengaturan', () => widget.onNavigate(6)),
-      (Ikon.fact_check_outlined, 'Atur Stok', widget.onManageIngredients),
+      if (widget.aksesPenuh) (Ikon.fact_check_outlined, 'Atur Stok', widget.onManageIngredients),
     ];
 
     return ListView(
@@ -335,7 +342,7 @@ class _BerandaScreenState extends State<BerandaScreen> {
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
-        _ChartCard(tx: tx, bulanan: _bulanan, onToggle: (b) => setState(() => _bulanan = b), hariSingkat: _hariSingkat, onTap: () => widget.onNavigate(4)),
+        _ChartCard(tx: tx, bulanan: _bulanan, onToggle: (b) => setState(() => _bulanan = b), hariSingkat: _hariSingkat, onTap: widget.aksesPenuh ? () => widget.onNavigate(4) : null),
         const SizedBox(height: AppSpacing.lg),
         AppCard(
           child: Row(

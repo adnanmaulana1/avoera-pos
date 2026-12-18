@@ -26,6 +26,7 @@ class StokScreen extends StatefulWidget {
     this.onSatuanResepBerubah,
     this.queryAwal,
     this.queryAwalKode = 0,
+    this.bolehKelola = true,
   });
 
   final List<Ingredient> ingredients;
@@ -54,6 +55,11 @@ class StokScreen extends StatefulWidget {
   /// langsung tanpa cangkang.
   final VoidCallback? onOpnameBanyak;
   final VoidCallback? onBukaRiwayat;
+
+  /// Role Owner/Kasir (v0.52.0): false = kasir biasa, Stok
+  /// Bahan lihat saja — tambah/ubah/hapus bahan, barang
+  /// masuk, opname, riwayat mutasi, dan ekspor disembunyikan.
+  final bool bolehKelola;
 
   @override
   State<StokScreen> createState() => _StokScreenState();
@@ -135,10 +141,12 @@ class _StokScreenState extends State<StokScreen> {
           children: [
             PageHeader(
               title: 'Stok Bahan',
-              subtitle: '${widget.ingredients.length} bahan tersimpan. Ketuk bahan untuk mengubahnya.',
-              trailing: TombolEkspor(onPressed: _ekspor),
+              subtitle: widget.bolehKelola
+                  ? '${widget.ingredients.length} bahan tersimpan. Ketuk bahan untuk mengubahnya.'
+                  : '${widget.ingredients.length} bahan tersimpan.',
+              trailing: widget.bolehKelola ? TombolEkspor(onPressed: _ekspor) : null,
             ),
-            if (widget.onBarangMasuk != null) ...[
+            if (widget.bolehKelola && widget.onBarangMasuk != null) ...[
               const SizedBox(height: AppSpacing.md),
               // Ubin aksi: ikon di atas, label di bawah. Tombol
               // sebaris ikon+teks MEMATAHKAN kata di tengah pada
@@ -199,7 +207,7 @@ class _StokScreenState extends State<StokScreen> {
             for (final ing in list)
               AppCard(
                 margin: const EdgeInsets.only(bottom: AppSpacing.md),
-                onTap: () => _bukaEditor(ing),
+                onTap: widget.bolehKelola ? () => _bukaEditor(ing) : null,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -210,8 +218,10 @@ class _StokScreenState extends State<StokScreen> {
                           label: switch (ing.status) { StockStatus.aman => 'Aman', StockStatus.kritis => 'Kritis', StockStatus.habis => 'Habis' },
                           color: switch (ing.status) { StockStatus.aman => AppColors.accentDark, StockStatus.kritis => AppColors.warning, StockStatus.habis => AppColors.danger },
                         ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Icon(Ikon.edit_outlined, size: 18, color: AppColors.muted),
+                        if (widget.bolehKelola) ...[
+                          const SizedBox(width: AppSpacing.sm),
+                          Icon(Ikon.edit_outlined, size: 18, color: AppColors.muted),
+                        ],
                       ],
                     ),
                     const SizedBox(height: AppSpacing.sm),
@@ -239,16 +249,17 @@ class _StokScreenState extends State<StokScreen> {
               ),
           ],
         ),
-        Positioned(
-          right: AppSpacing.lg,
-          bottom: AppSpacing.lg,
-          child: FloatingActionButton(
-            heroTag: 'tambahBahan',
-            onPressed: () => _bukaEditor(null),
-            tooltip: 'Tambah Bahan',
-            child: const Icon(Ikon.add),
+        if (widget.bolehKelola)
+          Positioned(
+            right: AppSpacing.lg,
+            bottom: AppSpacing.lg,
+            child: FloatingActionButton(
+              heroTag: 'tambahBahan',
+              onPressed: () => _bukaEditor(null),
+              tooltip: 'Tambah Bahan',
+              child: const Icon(Ikon.add),
+            ),
           ),
-        ),
       ],
     );
   }

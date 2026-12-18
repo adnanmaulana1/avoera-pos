@@ -119,7 +119,7 @@ String labelHariTx(DateTime hari, DateTime sekarang) {
 /// ikon) dan '+N' pindah ke sebelah nama produk; (7) garis
 /// pemisah + bayangan kartu dilembutkan.
 class RiwayatScreen extends StatefulWidget {
-  const RiwayatScreen({super.key, required this.transactions, required this.branchId, this.branchName = '', this.onLihatStruk, this.onUbahStatusTx});
+  const RiwayatScreen({super.key, required this.transactions, required this.branchId, this.branchName = '', this.onLihatStruk, this.onUbahStatusTx, this.bolehEkspor = true, this.mintaPinOwner});
   final List<TxRecord> transactions;
   final String branchId;
 
@@ -135,6 +135,13 @@ class RiwayatScreen extends StatefulWidget {
   /// diteruskan ke DetailTransaksiScreen. Null = tombol
   /// kelola tidak tampil.
   final void Function(TxRecord tx, String statusBaru)? onUbahStatusTx;
+
+  /// Role Owner/Kasir (v0.52.0): ekspor riwayat khusus Owner.
+  final bool bolehEkspor;
+
+  /// Gerbang PIN Owner untuk Batal/Refund oleh kasir
+  /// (v0.52.0) — diteruskan ke Detail Transaksi.
+  final Future<bool> Function()? mintaPinOwner;
 
   @override
   State<RiwayatScreen> createState() => _RiwayatScreenState();
@@ -259,7 +266,7 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
             tooltip: 'Pilih tanggal',
             onPressed: _pilihTanggal,
           ),
-          TombolEkspor(onPressed: ekspor),
+          if (widget.bolehEkspor) TombolEkspor(onPressed: ekspor),
         ],
       ),
       body: Column(
@@ -394,6 +401,7 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
                                                 branchName: widget.branchName,
                                                 onLihatStruk: widget.onLihatStruk == null ? null : () => widget.onLihatStruk!(entri.value[i]),
                                                 onUbahStatusTx: widget.onUbahStatusTx,
+                                                mintaPinOwner: widget.mintaPinOwner,
                                               )),
                                     );
                                     // Kembali dari Detail: segarkan

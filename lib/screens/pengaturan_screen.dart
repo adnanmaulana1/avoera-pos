@@ -696,6 +696,114 @@ class _SettingSwitchRow extends StatelessWidget {
   }
 }
 
+/// Pengaturan versi terbatas untuk kasir biasa (v0.52.0,
+/// role Owner/Kasir): hanya yang memang hak kasir — Warna
+/// Tema, sambung/pilih Printer, Sesi Kasir, Cabang (lihat +
+/// pindah), Ganti Kasir, dan info versi. Pengaturan penuh
+/// (profil usaha, pajak/service, desain struk, kelola akun,
+/// PIN, gabung usaha, reset, sinkron manual) khusus Owner
+/// dan tidak bocor lewat halaman ini.
+class PengaturanKasirScreen extends StatelessWidget {
+  const PengaturanKasirScreen({
+    super.key,
+    required this.namaKasir,
+    required this.namaTemaWarna,
+    required this.onOpenWarnaTema,
+    required this.statusPrinter,
+    required this.onOpenPrinter,
+    required this.statusSesiKasir,
+    required this.onOpenSesiKasir,
+    required this.onOpenCabang,
+    required this.onGantiKasir,
+  });
+
+  final String namaKasir;
+  final String namaTemaWarna;
+  final VoidCallback onOpenWarnaTema;
+  final String statusPrinter;
+  final VoidCallback onOpenPrinter;
+  final String statusSesiKasir;
+  final VoidCallback onOpenSesiKasir;
+  final VoidCallback onOpenCabang;
+  final VoidCallback onGantiKasir;
+
+  @override
+  Widget build(BuildContext context) {
+    Theme.of(context); // warna AppColors ikut tema
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      children: [
+        const PageHeader(
+          title: 'Pengaturan',
+          subtitle: 'Tampilan, printer, dan sesi kasir.',
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        AppCard(
+          padding: EdgeInsets.zero,
+          child: Column(
+            children: [
+              _SettingRow(
+                icon: Ikon.palette_outlined,
+                label: 'Warna Tema',
+                value: namaTemaWarna,
+                onTap: onOpenWarnaTema,
+              ),
+              const Divider(height: 1, indent: 68),
+              _SettingRow(
+                icon: Ikon.print_outlined,
+                label: 'Printer',
+                value: statusPrinter,
+                onTap: onOpenPrinter,
+              ),
+              const Divider(height: 1, indent: 68),
+              _SettingRow(
+                icon: Ikon.lock_outlined,
+                label: 'Sesi Kasir',
+                value: statusSesiKasir,
+                onTap: onOpenSesiKasir,
+              ),
+              const Divider(height: 1, indent: 68),
+              _SettingRow(
+                icon: Ikon.storefront_outlined,
+                label: 'Cabang',
+                value: 'Lihat & pindah',
+                onTap: onOpenCabang,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        AppCard(
+          padding: EdgeInsets.zero,
+          child: Column(
+            children: [
+              _SettingRow(
+                icon: Ikon.logout,
+                label: 'Ganti Kasir',
+                value: namaKasir,
+                onTap: onGantiKasir,
+              ),
+              const Divider(height: 1, indent: 68),
+              _SettingRow(
+                icon: Ikon.info_outlined,
+                label: 'Info Aplikasi',
+                value: 'Versi $appVersion',
+                onTap: () => showAppInfoDialog(context),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        Text(
+          'Pengaturan usaha, harga, dan laporan khusus Owner.',
+          style: AppText.caption.copyWith(color: AppColors.muted),
+        ),
+      ],
+    );
+  }
+}
+
 class _SettingRow extends StatelessWidget {
   const _SettingRow({required this.icon, required this.label, required this.value, required this.onTap});
 

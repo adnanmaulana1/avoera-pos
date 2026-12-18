@@ -31,6 +31,7 @@ class CabangScreen extends StatefulWidget {
     required this.onDeleteBranch,
     required this.onOpenBranchWizard,
     required this.onTarikSemuaData,
+    this.bolehKelola = true,
   });
 
   final List<Branch> Function() ambilBranches;
@@ -51,6 +52,12 @@ class CabangScreen extends StatefulWidget {
 
   /// Sinkron paksa menarik semua data (perbarui semua).
   final Future<void> Function() onTarikSemuaData;
+
+  /// Role Owner/Kasir (v0.52.0): false = kasir biasa — lihat
+  /// daftar cabang + pindah cabang aktif saja. Tambah/ubah/
+  /// hapus cabang, omzet per cabang, dan Tarik Semua Data
+  /// (sinkron manual) khusus Owner, disembunyikan.
+  final bool bolehKelola;
 
   @override
   State<CabangScreen> createState() => _CabangScreenState();
@@ -94,6 +101,7 @@ class _CabangScreenState extends State<CabangScreen> {
       body: ListView(
         padding: EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, paddingBawahAman(context)),
         children: [
+          if (widget.bolehKelola) ...[
           AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -135,6 +143,7 @@ class _CabangScreenState extends State<CabangScreen> {
             ),
           ),
           const SizedBox(height: AppSpacing.xl),
+          ],
           const SectionTitle('Daftar Cabang'),
           const SizedBox(height: AppSpacing.sm),
           AppCard(
@@ -150,14 +159,16 @@ class _CabangScreenState extends State<CabangScreen> {
                       subtitle: Text(
                         b.id == activeBranchId
                             ? 'Cabang aktif — penjualan tercatat di sini'
-                            : '${jumlahPerCabang[b.id] ?? 0} transaksi lunas · omzet ${rupiah(omzetPerCabang[b.id] ?? 0)} — ketuk untuk pindah',
+                            : widget.bolehKelola
+                                ? '${jumlahPerCabang[b.id] ?? 0} transaksi lunas · omzet ${rupiah(omzetPerCabang[b.id] ?? 0)} — ketuk untuk pindah'
+                                : 'Ketuk untuk pindah ke cabang ini',
                         style: AppText.small.copyWith(color: AppColors.muted),
                       ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           if (b.id == activeBranchId) StatusChip(label: 'Aktif', color: AppColors.accent),
-                          if (widget.onEditBranch != null)
+                          if (widget.bolehKelola && widget.onEditBranch != null)
                             IconButton(
                               tooltip: 'Ubah cabang',
                               icon: const Icon(Ikon.edit_outlined, size: 20),
@@ -167,7 +178,7 @@ class _CabangScreenState extends State<CabangScreen> {
                                 if (mounted) setState(() {});
                               },
                             ),
-                          if (widget.onDeleteBranch != null && branches.length > 1 && b.id != activeBranchId)
+                          if (widget.bolehKelola && widget.onDeleteBranch != null && branches.length > 1 && b.id != activeBranchId)
                             IconButton(
                               tooltip: 'Hapus cabang',
                               icon: const Icon(Ikon.delete_outline, size: 20),
@@ -188,7 +199,8 @@ class _CabangScreenState extends State<CabangScreen> {
                               setState(() {});
                             },
                     ),
-                  const Divider(height: 1),
+                  if (widget.bolehKelola) const Divider(height: 1),
+                  if (widget.bolehKelola)
                   ListTile(
                     leading: Icon(Ikon.add_business_outlined, color: AppColors.accentDark),
                     title: Text('Tambah Cabang', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
@@ -202,11 +214,13 @@ class _CabangScreenState extends State<CabangScreen> {
               ),
             ),
           ),
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            'Menghapus cabang tidak menghapus transaksinya — riwayat penjualan cabang itu tetap tersimpan dan tetap terbaca di Laporan.',
-            style: AppText.caption.copyWith(color: AppColors.muted),
-          ),
+          if (widget.bolehKelola) ...[
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              'Menghapus cabang tidak menghapus transaksinya — riwayat penjualan cabang itu tetap tersimpan dan tetap terbaca di Laporan.',
+              style: AppText.caption.copyWith(color: AppColors.muted),
+            ),
+          ],
         ],
       ),
     );

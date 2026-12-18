@@ -16,6 +16,11 @@ import '../ikon.dart';
 /// Selama daftar kasir kosong, layar login tidak pernah
 /// muncul — menambah kasir pertama mengaktifkan login di
 /// semua perangkat sesudah sinkron.
+///
+/// Peran Owner/Kasir (v0.52.0): akun pertama WAJIB Owner
+/// (dipaksa UI) supaya aplikasi tidak terkunci tanpa Owner;
+/// Owner terakhir tidak bisa dihapus/diturunkan; akun yang
+/// sedang login tidak bisa menghapus/menurunkan dirinya.
 class KelolaKasirScreen extends StatefulWidget {
   const KelolaKasirScreen({
     super.key,
@@ -23,6 +28,7 @@ class KelolaKasirScreen extends StatefulWidget {
     required this.onTambah,
     required this.onUbah,
     required this.onHapus,
+    this.akunLoginId,
   });
 
   /// Daftar kasir yang sama dengan milik shell (referensi
@@ -31,6 +37,10 @@ class KelolaKasirScreen extends StatefulWidget {
   final ValueChanged<AkunKasir> onTambah;
   final ValueChanged<AkunKasir> onUbah;
   final ValueChanged<AkunKasir> onHapus;
+
+  /// Id akun yang sedang login di perangkat ini (v0.52.0) —
+  /// akun itu tidak boleh menghapus/menurunkan dirinya.
+  final String? akunLoginId;
 
   @override
   State<KelolaKasirScreen> createState() => _KelolaKasirScreenState();
@@ -41,6 +51,10 @@ class _KelolaKasirScreenState extends State<KelolaKasirScreen> {
     final namaCtrl = TextEditingController(text: awal?.nama ?? '');
     final pinCtrl = TextEditingController();
     final ulangCtrl = TextEditingController();
+    // Akun pertama wajib Owner (v0.52.0) — dipaksa di sini,
+    // chip Kasir-nya nonaktif dengan penjelasan di lembar.
+    final akunPertama = awal == null && widget.kasir.isEmpty;
+    var peran = akunPertama ? AkunKasir.peranOwner : (awal?.peran ?? AkunKasir.peranKasir);
     String? error;
     await showAppSheet<void>(
       context: context,
@@ -75,10 +89,18 @@ class _KelolaKasirScreenState extends State<KelolaKasirScreen> {
                 return;
               }
             }
+            if (awal != null) {
+              final tolak = alasanTolakUbahPeran(widget.kasir, awal, peran, loginId: widget.akunLoginId);
+              if (tolak != null) {
+                setSheet(() => error = tolak);
+                return;
+              }
+            }
             if (awal == null) {
-              widget.onTambah(AkunKasir(nama: nama, pinHash: hashPin(pin)));
+              widget.onTambah(AkunKasir(nama: nama, pinHash: hashPin(pin), peran: peran));
             } else {
               awal.nama = nama;
+              awal.peran = peran;
               if (pin.isNotEmpty) awal.pinHash = hashPin(pin);
               widget.onUbah(awal);
             }
@@ -92,6 +114,32 @@ class _KelolaKasirScreenState extends State<KelolaKasirScreen> {
               decoration: const InputDecoration(hintText: 'Mis. Della'),
               textCapitalization: TextCapitalization.words,
               textInputAction: TextInputAction.next,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            const FormLabel('Peran'),
+            Row(
+              children: [
+                AppChip(
+                  label: 'Owner',
+                  selected: peran == AkunKasir.peranOwner,
+                  onSelected: (_) => setSheet(() => peran = AkunKasir.peranOwner),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                AppChip(
+                  label: 'Kasir',
+                  selected: peran == AkunKasir.peranKasir,
+                  onSelected: akunPertama ? null : (_) => setSheet(() => peran = AkunKasir.peranKasir),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              akunPertama
+                  ? 'Akun pertama wajib Owner — Owner memegang harga, laporan, dan pengaturan. Kasir bisa ditambahkan sesudahnya.'
+                  : peran == AkunKasir.peranOwner
+                      ? 'Owner bisa membuka semua halaman, termasuk harga, HPP & margin, laporan, dan pengaturan.'
+                      : 'Kasir fokus jualan, buka/tutup kasir, dan dapur. Harga, laporan, dan pengaturan khusus Owner.',
+              style: AppText.caption.copyWith(color: AppColors.muted),
             ),
             const SizedBox(height: AppSpacing.lg),
             FormLabel(awal == null ? 'PIN kasir (4 angka)' : 'PIN baru (kosongkan bila tidak diganti)'),
@@ -123,6 +171,11 @@ class _KelolaKasirScreenState extends State<KelolaKasirScreen> {
   }
 
   Future<void> _hapus(AkunKasir k) async {
+    final tolak = alasanTolakHapusAkun(widget.kasir, k, loginId: widget.akunLoginId);
+    if (tolak != null) {
+      tampilToast(context, tolak, icon: Ikon.lock_outlined);
+      return;
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -169,8 +222,8 @@ class _KelolaKasirScreenState extends State<KelolaKasirScreen> {
                 Expanded(
                   child: Text(
                     daftar.isEmpty
-                        ? 'Belum ada kasir. Tambahkan kasir pertama untuk mengaktifkan login PIN di awal aplikasi — sesudah itu tiap shift jelas siapa yang pegang kasir.'
-                        : 'Kasir memilih nama + memasukkan PIN tiap aplikasi dibuka. Nama kasir yang login otomatis tercatat di sesi dan transaksi.',
+                        ? 'Belum ada akun. Tambahkan akun pertama (wajib Owner) untuk mengaktifkan login PIN di awal aplikasi — sesudah itu tiap shift jelas siapa yang pegang kasir, dan halaman harga/laporan/pengaturan khusus Owner.'
+                        : 'Tiap orang memilih nama + memasukkan PIN saat aplikasi dibuka. Owner memegang semua halaman; Kasir fokus jualan, buka/tutup kasir, dan dapur.',
                     style: AppText.small.copyWith(color: AppColors.muted),
                   ),
                 ),
@@ -211,7 +264,7 @@ class _KelolaKasirScreenState extends State<KelolaKasirScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(daftar[i].nama, style: AppText.body.copyWith(fontWeight: FontWeight.w700, color: AppColors.ink)),
-                                Text('Login PIN 4 angka', style: AppText.caption.copyWith(color: AppColors.muted)),
+                                Text('${daftar[i].labelPeran} · Login PIN 4 angka', style: AppText.caption.copyWith(color: AppColors.muted)),
                               ],
                             ),
                           ),
