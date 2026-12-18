@@ -50,6 +50,7 @@ class Ikon {
   static const IconData cloud_off_outlined = IconData(0xf236, fontFamily: 'Lucide'); // cloudOff
   static const IconData cloud_outlined = IconData(0xf22e, fontFamily: 'Lucide'); // cloud
   static const IconData cloud_sync_outlined = IconData(0xf562, fontFamily: 'Lucide'); // uploadCloud
+  static const IconData content_copy = IconData(0xf252, fontFamily: 'Lucide'); // copy
   static const IconData coffee = IconData(0xf195, fontFamily: 'Lucide'); // bean
   static const IconData coffee_maker = IconData(0xf26a, fontFamily: 'Lucide'); // cupSoda
   static const IconData delete_outline = IconData(0xf546, fontFamily: 'Lucide'); // trash2
@@ -123,7 +124,9 @@ class Ikon {
   static const IconData save_alt = IconData(0xf287, fontFamily: 'Lucide'); // download
   static const IconData savings_outlined = IconData(0xf44c, fontFamily: 'Lucide'); // piggyBank
   static const IconData scale_outlined = IconData(0xf49f, fontFamily: 'Lucide'); // scale
+  static const IconData scan_line = IconData(0xf4a4, fontFamily: 'Lucide'); // scanLine
   static const IconData schedule_outlined = IconData(0xf221, fontFamily: 'Lucide'); // clock
+  static const IconData smartphone = IconData(0xf4dd, fontFamily: 'Lucide'); // smartphone
   static const IconData search = IconData(0xf4ad, fontFamily: 'Lucide'); // search
   static const IconData search_off_outlined = IconData(0xf4b0, fontFamily: 'Lucide'); // searchSlash
   static const IconData search_rounded = IconData(0xf4ad, fontFamily: 'Lucide'); // search

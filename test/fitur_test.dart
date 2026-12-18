@@ -196,20 +196,22 @@ void main() {
     await tester.tap(find.widgetWithText(ListTile, 'Pengaturan'));
     await tester.pumpAndSettle();
     Color warnaJudul() => tester.widget<Text>(find.text('Sinkronisasi Online')).style!.color!;
-    await tester.scrollUntilVisible(find.text('Sinkronisasi Online'), 200, scrollable: scrollPengaturan());
+    await tester.scrollUntilVisible(find.text('Sinkronisasi Online'), 200, scrollable: scrollPengaturan(), maxScrolls: 100);
     await tester.pumpAndSettle();
     expect(warnaJudul(), AppColors.ink);
     await tester.scrollUntilVisible(
       find.descendant(of: find.byType(PengaturanScreen), matching: find.text('Gelap')),
-      200,
+      100,
       scrollable: scrollPengaturan(),
+      maxScrolls: 100,
     );
     await tester.pumpAndSettle();
     await tester.tap(find.descendant(of: find.byType(PengaturanScreen), matching: find.text('Gelap')));
     await tester.pump(const Duration(milliseconds: 700));
     await tester.pumpAndSettle();
     expect(AppColors.gelap, isTrue);
-    await tester.scrollUntilVisible(find.text('Sinkronisasi Online'), 200, scrollable: scrollPengaturan());
+    // Judul sinkronisasi ada di atas pilihan tema — gulir naik.
+    await tester.scrollUntilVisible(find.text('Sinkronisasi Online'), -200, scrollable: scrollPengaturan(), maxScrolls: 100);
     await tester.pumpAndSettle();
     expect(warnaJudul(), AppColors.ink, reason: 'Judul harus berwarna tinta mode gelap (terang)');
     expect(warnaJudul().computeLuminance(), greaterThan(0.7), reason: 'Judul harus terlihat jelas di atas latar gelap');

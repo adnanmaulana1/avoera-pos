@@ -55,6 +55,9 @@ class PengaturanScreen extends StatelessWidget {
     this.onHapusSemuaMenu,
     this.jumlahKasir = 0,
     this.onOpenKelolaKasir,
+    this.kodeUsaha = '',
+    this.onOpenTambahPerangkat,
+    this.onKeluarUsaha,
   });
 
   final String businessName;
@@ -151,6 +154,18 @@ class PengaturanScreen extends StatelessWidget {
   final int jumlahKasir;
   final VoidCallback? onOpenKelolaKasir;
 
+  /// Kode Usaha & Tambah Perangkat (v0.54.0, khusus Owner):
+  /// kode usaha perangkat ini + pintu halaman QR-nya.
+  /// Null = baris tidak tampil.
+  final String kodeUsaha;
+  final VoidCallback? onOpenTambahPerangkat;
+
+  /// Keluar dari Usaha (v0.54.0, khusus Owner): hapus data
+  /// lokal perangkat ini saja, data awan tidak disentuh.
+  /// Mengembalikan null bila berhasil, atau pesan galat.
+  /// Null = baris tidak tampil.
+  final Future<String?> Function()? onKeluarUsaha;
+
   @override
   Widget build(BuildContext context) {
     return ListView(
@@ -198,6 +213,23 @@ class PengaturanScreen extends StatelessWidget {
             ),
           ),
         ),
+        if (onOpenTambahPerangkat != null) ...[
+          const SizedBox(height: AppSpacing.sm),
+          AppCard(
+            padding: EdgeInsets.zero,
+            child: _SettingRow(
+              icon: Ikon.qr_code_2_outlined,
+              label: 'Kode Usaha & Tambah Perangkat',
+              value: kodeUsaha,
+              onTap: onOpenTambahPerangkat!,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'Buat masuk dari HP/tablet lain: pindai QR atau ketik Kode Usaha ini di perangkat baru. Jaga seperti kata sandi.',
+            style: AppText.caption.copyWith(color: AppColors.muted),
+          ),
+        ],
         const SizedBox(height: AppSpacing.xl),
         const SectionTitle('Cabang'),
         const SizedBox(height: AppSpacing.sm),
@@ -495,10 +527,48 @@ class PengaturanScreen extends StatelessWidget {
             ),
           ),
         ],
-        if (onResetTotal != null || onHapusSemuaMenu != null) ...[
+        if (onResetTotal != null || onHapusSemuaMenu != null || onKeluarUsaha != null) ...[
           const SizedBox(height: AppSpacing.xl),
           const SectionTitle('Zona Berbahaya'),
           const SizedBox(height: AppSpacing.sm),
+          if (onKeluarUsaha != null) ...[
+            AppCard(
+              padding: EdgeInsets.zero,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                onTap: () => showKeluarUsahaDialog(context, onKonfirmasi: onKeluarUsaha!),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.md),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(color: AppColors.warning.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(AppRadius.sm)),
+                        child: Icon(Ikon.logout, size: 20, color: AppColors.warning),
+                      ),
+                      const SizedBox(width: AppSpacing.lg),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Keluar dari Usaha', style: AppText.body.copyWith(fontWeight: FontWeight.w600, color: AppColors.warning)),
+                            Text(
+                              'Hapus data usaha dari perangkat ini saja dan kembali ke layar pilihan. Data di awan TIDAK terhapus — usaha tetap jalan di perangkat lain.',
+                              style: AppText.caption.copyWith(color: AppColors.muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Icon(Ikon.chevron_right, size: 20, color: AppColors.muted),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+          ],
           if (onHapusSemuaMenu != null) ...[
             AppCard(
               padding: EdgeInsets.zero,
@@ -950,6 +1020,111 @@ Future<void> showHapusSemuaMenuDialog(
       ],
     ),
   );
+}
+
+/// Dialog Keluar dari Usaha (v0.54.0): pola konfirmasi keras
+/// yang sama dengan Reset Total (ketik RESET), tapi akibatnya
+/// jauh lebih ringan — hanya data lokal perangkat ini yang
+/// dihapus, data awan tetap aman dan usaha tetap jalan di
+/// perangkat lain. [onKonfirmasi] mengembalikan null bila
+/// berhasil, atau pesan galat yang ditampilkan di dialog.
+Future<void> showKeluarUsahaDialog(
+  BuildContext context, {
+  required Future<String?> Function() onKonfirmasi,
+}) async {
+  final ctrl = TextEditingController();
+  var sibuk = false;
+  String? galat;
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDialog) {
+        final pas = ctrl.text.trim().toUpperCase() == 'RESET';
+        return AlertDialog(
+          title: const Text('Keluar dari Usaha?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Data usaha di perangkat ini dihapus dan aplikasi kembali ke layar pilihan (Usaha Baru / Sudah Punya Usaha).',
+                style: AppText.small,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                'Data di awan TIDAK terhapus. Usaha tetap jalan di perangkat lain, dan perangkat ini bisa masuk lagi kapan saja pakai Kode Usaha atau QR.',
+                style: AppText.small,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                'Pastikan Kode Usaha sudah dicatat atau QR-nya bisa dipindai dari perangkat lain sebelum keluar.',
+                style: AppText.small,
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              TextField(
+                controller: ctrl,
+                enabled: !sibuk,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  labelText: 'Ketik RESET untuk lanjut',
+                  hintText: 'RESET',
+                ),
+                onChanged: (_) => setDialog(() {}),
+              ),
+              if (sibuk) ...[
+                const SizedBox(height: AppSpacing.lg),
+                Row(
+                  children: [
+                    const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    Text('Menghapus data perangkat ini…', style: AppText.small.copyWith(color: AppColors.muted)),
+                  ],
+                ),
+              ],
+              if (galat != null) ...[
+                const SizedBox(height: AppSpacing.lg),
+                Text(galat!, style: AppText.small.copyWith(color: AppColors.danger)),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: sibuk ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Batal'),
+            ),
+            PrimaryButton(
+              label: sibuk ? 'Menghapus…' : 'Keluar dari Usaha',
+              backgroundColor: AppColors.warning,
+              onPressed: (!pas || sibuk)
+                  ? null
+                  : () async {
+                      setDialog(() {
+                        sibuk = true;
+                        galat = null;
+                      });
+                      final hasil = await onKonfirmasi();
+                      if (!ctx.mounted) return;
+                      if (hasil == null) {
+                        Navigator.of(ctx).pop();
+                      } else {
+                        setDialog(() {
+                          sibuk = false;
+                          galat = hasil;
+                        });
+                      }
+                    },
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  disposeControllersLater([ctrl]);
 }
 
 Future<void> showResetTotalDialog(

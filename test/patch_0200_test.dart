@@ -7,7 +7,7 @@ import 'dart:io';
 
 import 'package:avoera_pos/data.dart';
 import 'package:avoera_pos/main.dart';
-import 'package:avoera_pos/screens/onboarding_screen.dart';
+import 'package:avoera_pos/screens/masuk_awal_screen.dart';
 import 'package:avoera_pos/screens/pengaturan_screen.dart';
 import 'package:avoera_pos/store.dart';
 import 'package:avoera_pos/sync.dart';
@@ -155,7 +155,7 @@ void main() {
       // pompa waktu maju selangkah-selangkah sampai gerbang
       // sambutan awal tampil (animasi sambutan berulang —
       // pumpAndSettle tidak bisa dipakai di sini).
-      for (var i = 0; i < 90 && find.byType(OnboardingFlow).evaluate().isEmpty; i++) {
+      for (var i = 0; i < 90 && find.byType(LayarMasukAwal).evaluate().isEmpty; i++) {
         await tester.pump(const Duration(milliseconds: 500));
       }
       expect(awanDihapus, isTrue);
@@ -164,7 +164,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(AlertDialog), findsNothing);
-      expect(find.byType(OnboardingFlow), findsOneWidget);
+      expect(find.byType(LayarMasukAwal), findsOneWidget);
       final data = await LocalStore.load();
       expect(data.settings.onboarded, isFalse);
       expect(data.transactions, isEmpty);

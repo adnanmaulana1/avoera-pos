@@ -51,6 +51,8 @@ import 'screens/pengunjung_screen.dart';
 import 'screens/sesi_kasir_screen.dart';
 import 'screens/login_kasir_screen.dart';
 import 'screens/kelola_kasir_screen.dart';
+import 'masuk_awal.dart';
+import 'screens/masuk_awal_screen.dart';
 import 'screens/struk_screen.dart';
 import 'screens/desain_struk_screen.dart';
 import 'screens/detail_transaksi_screen.dart' show showPinOwnerDialog;
@@ -82,6 +84,12 @@ void main() {
 /// ini alih-alih panggilan sinkron asli — tes bisa mengatur
 /// kapan sinkron "selesai" dan hasil apa yang dibawanya.
 Future<HasilSinkron> Function()? jahitanSinkron;
+
+/// Jahitan uji sinkron tarik-dulu (v0.54.0, gabung usaha
+/// dari perangkat baru): terpisah dari [jahitanSinkron]
+/// supaya tes bisa membuktikan jalur anti-timpa yang
+/// dipakai, bukan sinkron biasa. Produksi selalu null.
+Future<HasilSinkron> Function()? jahitanSinkronTarikDulu;
 
 class KasirFnbApp extends StatefulWidget {
   const KasirFnbApp({super.key});
@@ -377,15 +385,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// tertimpa salinan server saat gabungan.
   DataEkstra? _ekstraSnapshot;
 
-  /// Sudah pernah ada sinkron yang tuntas (berhasil/gagal)
-  /// selama aplikasi berjalan — dipakai wizard awal untuk
-  /// memutuskan perlu menunggu sinkron atau tidak.
-  bool _pernahSinkron = false;
   final ValueNotifier<int> _penandaSinkron = ValueNotifier<int>(0);
 
   /// Cloud Sync benar-benar jalan hanya bila diatur DAN saklarnya
-  /// menyala (permintaan Adnan 2026-11-15).
-  bool get _cloudAktif => _syncSiap && _settings.cloudSyncEnabled;
+  /// menyala (permintaan Adnan 2026-11-15) DAN perangkat ini
+  /// sudah masuk usaha (v0.54.0): sebelum layar masuk awal
+  /// selesai, tidak ada sinkron otomatis sama sekali — data
+  /// contoh perangkat baru tidak boleh menyentuh awan.
+  bool get _cloudAktif => _syncSiap && _settings.cloudSyncEnabled && _settings.onboarded;
 
   // ---------- Pemberitahuan (tersimpan) ----------
   List<AppNotification> _notifications = [];
@@ -472,7 +479,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       // Supabase usaha ini ke pengaturan, menimpa isian lama —
       // isian manual kemarin terbukti meleset & bikin sinkron
       // gagal terus. Sesudah ini kolom Pengaturan yang menang.
-      if (!_settings.backendBawaanDitanam) {
+      // Sejak v0.54.0 hanya untuk instalasi LAMA yang sudah
+      // onboard: install benar-benar baru memilih usaha dulu
+      // di layar masuk awal, Kode Usahanya tidak ditanam diam-diam.
+      if (!_settings.backendBawaanDitanam && _settings.onboarded) {
         _settings.supabaseUrl = kSupabaseUrlBawaan;
         _settings.supabaseAnonKey = kSupabaseAnonKeyBawaan;
         _settings.businessKey = kKodeUsahaBawaan;
@@ -1990,12 +2000,257 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _switchBranch(Branch b) => _settingChanged(() => _settings.activeBranchId = b.id);
 
-  void _finishOnboarding(AppSettings s) {
+  // ---------- Layar masuk install pertama (v0.54.0) ----------
+
+  /// Kosongkan seluruh data usaha lokal perangkat ini
+  /// (memori + disk) sebelum gabung/buat usaha: data contoh
+  /// install pertama tidak boleh ikut terunggah atau
+  /// tercampur ke usaha yang dimasuki. Warna tema, mode
+  /// tema, dan printer adalah milik perangkat — desain
+  /// struk dari awan akan menggantikan bagian usahanya saat
+  /// gabung, jadi di sini cukup dikosongkan.
+  void _kosongkanDataLokal() {
+    _menus = [];
+    _ingredients = [];
+    _transactions = [];
+    _notifications = [];
+    _mutasi = [];
+    _expenses = [];
+    _pemasukan = [];
+    _hutang = [];
+    _promos = [];
+    _sesi = [];
+    _kasir = [];
+    _kasirLogin = null;
+    _kitchen = [];
+    _cart.clear();
+    _draftJenis = 'Dine-in';
+    _draftPromoId = null;
+    _orderCounter = 0;
+    _desainStruk = DesainStruk();
+    _stokDikenal.clear();
+    _kunciNotifAktif = {};
+    _laporanSinkron = [];
+    _strukKotor = false;
+    _draftKotor = false;
+    _ekstraSnapshot = null;
+    _pengingatSudahTampil = false;
+    _kasirUnlocked = false;
+    _index = 0;
+    for (final k in _kotor.keys) {
+      _kotor[k] = 0;
+    }
+    for (final k in _dikenal.keys) {
+      _dikenal[k] = {};
+    }
+    LocalStore.saveMenus(_menus);
+    LocalStore.saveIngredients(_ingredients);
+    LocalStore.saveTransactions(_transactions);
+    LocalStore.saveNotifications(_notifications);
+    LocalStore.saveMutasi(_mutasi);
+    LocalStore.saveExpenses(_expenses);
+    LocalStore.savePemasukan(_pemasukan);
+    LocalStore.saveHutang(_hutang);
+    LocalStore.savePromos(_promos);
+    LocalStore.saveSesi(_sesi);
+    LocalStore.saveKasir(_kasir);
+    LocalStore.saveDapur(_kitchen);
+    LocalStore.saveStruk(_desainStruk);
+    LocalStore.saveDraftKasir(DraftKasir());
+    LocalStore.saveSyncMeta({});
+    LocalStore.saveKunciNotif(_kunciNotifAktif);
+  }
+
+  /// Pengaturan awal perangkat yang baru masuk usaha:
+  /// kredensial awan dari backend bawaan, tema perangkat
+  /// ini dipertahankan, sisanya menunggu data awan (gabung)
+  /// atau isian pemilik (usaha baru).
+  AppSettings _pengaturanMasukAwal({required String kode}) {
+    return AppSettings(
+      businessName: '',
+      businessAddress: '',
+      businessPhone: '',
+      branches: [Branch(id: 'c1', name: 'Cabang Utama')],
+      activeBranchId: 'c1',
+      supabaseUrl: kSupabaseUrlBawaan,
+      supabaseAnonKey: kSupabaseAnonKeyBawaan,
+      businessKey: kode,
+      backendBawaanDitanam: true,
+      cloudSyncEnabled: true,
+      modeTema: _settings.modeTema,
+      warnaTema: _settings.warnaTema,
+    );
+  }
+
+  Future<InfoKodeUsaha> _periksaKode(String kode) {
+    final jahitan = jahitanPeriksaKodeUsaha;
+    if (jahitan != null) return jahitan(kode);
+    return periksaKodeUsaha(
+      supabaseUrl: kSupabaseUrlBawaan,
+      anonKey: kSupabaseAnonKeyBawaan,
+      kode: kode,
+    );
+  }
+
+  /// Sudah Punya Usaha (v0.54.0): periksa kode ke awan
+  /// dulu — tidak ditemukan = berhenti di sini, nol
+  /// unggahan, usaha tidak dibuat diam-diam. Kode benar =
+  /// data lokal dikosongkan, lalu sinkron TARIK-DULU memuat
+  /// semuanya; sesudah mendarat barulah onboard dan layar
+  /// login nama+PIN tampil (daftar akun ikut termuat).
+  Future<String?> _gabungUsaha(String kode) async {
+    final InfoKodeUsaha info;
+    try {
+      info = await _periksaKode(kode);
+    } catch (e) {
+      return 'Tidak bisa menghubungi server (${ringkasErrorSinkron(e)}). Periksa internet, lalu coba lagi — belum ada data yang berubah.';
+    }
+    if (!info.ada) {
+      return 'Kode Usaha "$kode" tidak ditemukan. Periksa lagi kodenya di perangkat lama (Pengaturan → Kode Usaha & Tambah Perangkat), atau pindai QR-nya.';
+    }
+    if (!mounted) return 'Aplikasi ditutup di tengah jalan — coba lagi.';
     setState(() {
-      _settings = s;
+      _kosongkanDataLokal();
+      _settings = _pengaturanMasukAwal(kode: kode);
+    });
+    LocalStore.saveSettings(_settings);
+    final berhasil = await _syncNow(diam: true, tarikDulu: true);
+    if (!mounted) return null;
+    if (!berhasil) {
+      return 'Data usaha belum berhasil dimuat — periksa internet, lalu ketuk Masuk & Muat Data lagi. Data di awan tidak berubah.';
+    }
+    setState(() {
+      _settings.onboarded = true;
       _celebrate = true;
     });
     LocalStore.saveSettings(_settings);
+    _aturTimerSinkron();
+    // Sinkron normal pertama: menulis cermin blob +
+    // memigrasikan baris yang belum ada, sesudah data awan
+    // benar-benar mendarat di perangkat ini.
+    _jadwalkanSinkron();
+    return null;
+  }
+
+  /// Usaha Baru (v0.54.0): Kode Usaha dibuatkan otomatis
+  /// (slug nama + akhiran acak, diperiksa tabrakannya ke
+  /// awan), cabang utama + akun Owner pertama dibuat lokal,
+  /// sinkron pertama mengunggahnya, langsung masuk sebagai
+  /// Owner itu. Menu/bahan mulai kosong — siap diisi,
+  /// bukan data contoh.
+  Future<String?> _buatUsahaBaru({
+    required String namaUsaha,
+    required String namaOwner,
+    required String pin,
+  }) async {
+    String? kode;
+    for (var coba = 0; coba < 8 && kode == null; coba++) {
+      final calon = buatKodeUsaha(namaUsaha);
+      try {
+        final info = await _periksaKode(calon);
+        if (!info.ada) kode = calon;
+      } catch (e) {
+        return 'Tidak bisa menghubungi server (${ringkasErrorSinkron(e)}). Periksa internet, lalu coba lagi — usaha belum dibuat.';
+      }
+    }
+    if (kode == null) {
+      return 'Kode Usaha belum ketemu yang bebas — coba lagi sebentar lagi.';
+    }
+    if (!mounted) return 'Aplikasi ditutup di tengah jalan — coba lagi.';
+    final cabang = Branch(id: 'c${DateTime.now().millisecondsSinceEpoch}', name: 'Cabang Utama');
+    final owner = AkunKasir(nama: namaOwner, pinHash: hashPin(pin), peran: AkunKasir.peranOwner);
+    setState(() {
+      _kosongkanDataLokal();
+      _settings = _pengaturanMasukAwal(kode: kode!)
+        ..businessName = namaUsaha
+        ..branches = [cabang]
+        ..activeBranchId = cabang.id
+        ..pinHash = hashPin(pin)
+        ..onboarded = true;
+      _kasir = [owner];
+      _kasirLogin = owner;
+      _celebrate = true;
+    });
+    LocalStore.saveSettings(_settings);
+    LocalStore.saveKasir(_kasir);
+    _aturTimerSinkron();
+    // Unggah pertama: pengaturan + cabang + akun Owner.
+    // Gagal pun tidak mengunci — data aman lokal dan sinkron
+    // berikutnya mencoba lagi.
+    unawaited(_syncNow(diam: true));
+    return null;
+  }
+
+  /// Keluar dari Usaha (v0.54.0, khusus Owner): hapus data
+  /// lokal perangkat ini saja dan kembali ke layar pilihan.
+  /// Data di awan TIDAK disentuh — usaha tetap jalan di
+  /// perangkat lain, dan perangkat ini bisa masuk lagi
+  /// kapan saja pakai Kode Usaha/QR. Warna tema + mode tema
+  /// perangkat ini dipertahankan.
+  Future<String?> _keluarUsaha() async {
+    if (_kasirBiasa) return 'Keluar dari Usaha khusus Owner.';
+    if (_resetBerlangsung) return 'Proses lain sedang berjalan.';
+    _resetBerlangsung = true;
+    try {
+      _syncDebounce?.cancel();
+      var tunggu = 0;
+      while (_syncing && tunggu < 300) {
+        await Future.delayed(const Duration(milliseconds: 100));
+        tunggu++;
+      }
+      final modeTema = _settings.modeTema;
+      final warnaTema = _settings.warnaTema;
+      final foto = _settings.businessPhotoPath;
+      if (foto != null && foto.isNotEmpty) {
+        try {
+          await File(foto).delete();
+        } catch (_) {
+          // Berkas sudah tidak ada — abaikan.
+        }
+      }
+      await LocalStore.hapusSemuaData();
+      if (!mounted) return null;
+      setState(() {
+        _kosongkanDataLokal();
+        _celebrate = false;
+        _settings = AppSettings(
+          modeTema: modeTema,
+          warnaTema: warnaTema,
+          // Jangan tanam ulang Kode Usaha pilot: pengguna
+          // memilih sendiri usaha berikutnya di layar awal.
+          backendBawaanDitanam: true,
+        );
+      });
+      LocalStore.saveSettings(_settings);
+      _syncPeriodik?.cancel();
+      _syncPeriodik = null;
+      await _loadData();
+      if (mounted) {
+        tampilToast(
+          context,
+          'Sudah keluar dari usaha di perangkat ini. Data di awan tetap aman.',
+          icon: Ikon.logout,
+          durasi: const Duration(seconds: 4),
+        );
+      }
+      return null;
+    } finally {
+      _resetBerlangsung = false;
+    }
+  }
+
+  /// Kode Usaha & Tambah Perangkat (v0.54.0, khusus Owner):
+  /// QR + kode teks untuk perangkat baru.
+  void _openTambahPerangkat() {
+    if (_kasirBiasa) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => TambahPerangkatScreen(
+          kodeUsaha: _settings.businessKey,
+          namaUsaha: _settings.businessName,
+        ),
+      ),
+    );
   }
 
   // ---------- Halaman pengaturan lanjutan ----------
@@ -2339,7 +2594,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         _strukKotor = false;
         _draftKotor = false;
         _ekstraSnapshot = null;
-        _pernahSinkron = false;
         for (final k in _kotor.keys) {
           _kotor[k] = 0;
         }
@@ -2370,35 +2624,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   // ---------- Sinkronisasi Supabase ----------
 
-  /// Gerbang wizard awal (v0.22.0): sebelum wizard boleh
-  /// selesai, pastikan sinkron pertama SUDAH mendarat — kalau
-  /// belum, wizard bisa keburu mengganti daftar cabang sebelum
-  /// cabang lama dari awan terlihat (kejadian 2026-11-20:
-  /// pasang baru di HP lain, cabang lama tidak ketemu, malah
-  /// terdaftar cabang pertama baru). Sinkron yang sedang
-  /// terbang ditunggu (batas sinkronnya sendiri 25 detik);
-  /// belum pernah sinkron sama sekali → jalankan sekarang.
-  /// Gagal pun tidak apa: wizard lanjut dengan data lokal.
-  Future<void> _sinkronSebelumWizard() async {
-    if (!_cloudAktif) return;
-    if (_syncing) {
-      var t = 0;
-      while (_syncing && t < 300) {
-        await Future.delayed(const Duration(milliseconds: 100));
-        t++;
-      }
-    } else if (!_pernahSinkron) {
-      await _syncNow(diam: true);
-    }
-  }
-
   /// Sinkron dengan batas 25 detik: koneksi menggantung tidak
   /// boleh membuat status 'menyinkron' selamanya — gagalkan saja,
   /// ikon jadi merah dan sinkron berikutnya mencoba lagi. Timer
   /// batasnya milik shell ini (dibatalkan di dispose), BUKAN
   /// Future.timeout yang timernya menggantung tanpa pemilik.
-  Future<HasilSinkron> _sinkronDenganBatasWaktu({bool perbaruiSemua = false}) {
-    final jahitan = jahitanSinkron;
+  Future<HasilSinkron> _sinkronDenganBatasWaktu({bool perbaruiSemua = false, bool tarikDulu = false}) {
+    final jahitan = tarikDulu ? jahitanSinkronTarikDulu : jahitanSinkron;
     if (jahitan != null) return jahitan();
     final selesai = Completer<HasilSinkron>();
     _syncTimeoutTimer?.cancel();
@@ -2426,6 +2658,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       branches: _settings.branches,
       transactions: _transactions,
       perbaruiSemua: perbaruiSemua,
+      tarikDulu: tarikDulu,
       dikenal: _dikenal,
       extras: ekstraLokal,
       strukKotor: _strukKotor,
@@ -2442,13 +2675,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     return selesai.future;
   }
 
-  Future<void> _syncNow({bool diam = false, bool perbaruiSemua = false}) async {
-    if (_syncing || !_syncSiap || _resetBerlangsung) return;
+  /// Mengembalikan true bila hasil sinkron diterapkan tanpa
+  /// ada bagian yang gagal (dipakai layar masuk awal untuk
+  /// memutuskan gabung usaha berhasil atau tidak).
+  Future<bool> _syncNow({bool diam = false, bool perbaruiSemua = false, bool tarikDulu = false}) async {
+    if (_syncing || !_syncSiap || _resetBerlangsung) return false;
     if (!_settings.cloudSyncEnabled) {
       if (!diam && mounted) {
         tampilToast(context, 'Cloud Sync sedang mati — nyalakan di Pengaturan.', icon: Ikon.cloud_off_outlined, warna: AppColors.warning);
       }
-      return;
+      return false;
     }
     _syncing = true;
     _penandaSinkron.value++;
@@ -2462,8 +2698,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // indikator tarik-untuk-segar. Toast hanya untuk HASIL akhir.
     try {
       final genAwal = _generasiData;
-      final hasil = await _sinkronDenganBatasWaktu(perbaruiSemua: perbaruiSemua);
-      if (!mounted) return;
+      final hasil = await _sinkronDenganBatasWaktu(perbaruiSemua: perbaruiSemua, tarikDulu: tarikDulu);
+      if (!mounted) return false;
       // Reset Total mulai saat sinkron ini terbang: hasil
       // gabungan lama TIDAK diterapkan dan TIDAK disimpan —
       // datanya sedang dihapus. Unggahannya sendiri sudah
@@ -2472,7 +2708,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       if (_resetBerlangsung) {
         _syncing = false;
         _penandaSinkron.value++;
-        return;
+        return false;
       }
       // Data berubah SELAGI sinkron ini terbang (v0.45.0):
       // hasil gabungannya dihitung dari potret SEBELUM
@@ -2488,11 +2724,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       if (_generasiData != genAwal) {
         _laporanSinkron = hasil.rincian;
         _syncing = false;
-        _pernahSinkron = true;
         _penandaSinkron.value++;
         if (mounted) setState(() => _syncStatus = StatusSinkron.menyinkron);
         _jadwalkanSinkron();
-        return;
+        return false;
       }
       setState(() {
         _menus = hasil.menus;
@@ -2520,6 +2755,20 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           // semua perangkat — penanda hanya boleh bertambah.
           final srvTerhapus = (srv['cabangTerhapus'] as List?)?.map((e) => e.toString()) ?? const <String>[];
           _settings.cabangTerhapus = {..._settings.cabangTerhapus, ...srvTerhapus}.toList();
+          if (tarikDulu) {
+            // Gabung usaha dari perangkat baru (v0.54.0):
+            // pengaturan usaha diambil utuh dari awan —
+            // perangkat ini belum punya pengaturan sendiri
+            // yang perlu dipertahankan. Warna tema, mode
+            // tema, dan printer tetap milik perangkat ini.
+            _settings.kitchenEnabled = srv['kitchenEnabled'] as bool? ?? _settings.kitchenEnabled;
+            _settings.batasMarginTipis = (srv['batasMarginTipis'] as num?)?.toInt() ?? _settings.batasMarginTipis;
+            _settings.batasMarginCukup = (srv['batasMarginCukup'] as num?)?.toInt() ?? _settings.batasMarginCukup;
+            _settings.targetMargin = (srv['targetMargin'] as num?)?.toInt() ?? _settings.targetMargin;
+            _settings.versiAmbangMargin = (srv['versiAmbangMargin'] as num?)?.toInt() ?? _settings.versiAmbangMargin;
+            final kategori = (srv['menuCategories'] as List?)?.map((e) => e.toString()).toList();
+            if (kategori != null) _settings.menuCategories = kategori;
+          }
         }
         // Saringan pengaman: cabang berpenanda hapus tidak
         // boleh tampil lagi di perangkat ini.
@@ -2633,7 +2882,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       }
       _simpanMetaSinkron();
       _syncing = false;
-      _pernahSinkron = true;
       _penandaSinkron.value++;
       if (mounted) setState(() => _syncStatus = hasil.adaGagal ? StatusSinkron.gagal : StatusSinkron.tersinkron);
       _periksaStokNotifikasi();
@@ -2659,10 +2907,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           tampilToast(context, hasil.ringkasan, icon: Ikon.cloud_done_outlined);
         }
       }
+      return !hasil.adaGagal;
     } catch (e) {
       debugPrint('Sinkron gagal: $e');
       _syncing = false;
-      _pernahSinkron = true;
       final ringkas = ringkasErrorSinkron(e);
       _laporanSinkron = [
         for (final (kunci, label) in [
@@ -2687,6 +2935,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       if (!diam && mounted) {
         tampilToast(context, 'Sinkron gagal: $ringkas', icon: Ikon.cloud_off_outlined, warna: AppColors.danger, durasi: const Duration(seconds: 6));
       }
+      return false;
     }
   }
 
@@ -3056,13 +3305,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (!_ready) {
       return const Scaffold(body: ShimmerSkeleton());
     }
-    // Pemasangan pertama: onboarding + wizard cabang pertama dulu.
+    // Pemasangan pertama (v0.54.0): satu layar pilihan —
+    // Sudah Punya Usaha (Kode Usaha/QR, semua data termuat,
+    // lalu login) atau Usaha Baru (akun Owner pertama, kode
+    // dibuatkan). Perangkat yang sudah onboard tidak pernah
+    // melihat layar ini.
     if (!_settings.onboarded) {
-      return OnboardingFlow(
-        initial: _settings,
-        onDone: _finishOnboarding,
-        sebelumSelesai: _cloudAktif ? _sinkronSebelumWizard : null,
-        muatInfoAwan: _cloudAktif ? () => intipAwan(_settings) : null,
+      return LayarMasukAwal(
+        onGabung: _gabungUsaha,
+        onUsahaBaru: _buatUsahaBaru,
+        kodeAwal: _settings.businessKey,
       );
     }
     // Login kasir PIN (v0.50.0): HANYA bila daftar kasir
@@ -3249,6 +3501,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onHapusSemuaMenu: _hapusSemuaMenu,
         jumlahKasir: _kasir.length,
         onOpenKelolaKasir: _openKelolaKasir,
+        kodeUsaha: _settings.businessKey,
+        onOpenTambahPerangkat: _settings.businessKey.isEmpty ? null : _openTambahPerangkat,
+        onKeluarUsaha: _keluarUsaha,
       ),
       // Menu khusus HPP & Margin (v0.26.0): halaman utama
       // kedelapan — masuk sidebar tablet & drawer HP lewat

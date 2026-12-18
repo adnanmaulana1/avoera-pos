@@ -760,6 +760,66 @@ Future<InfoAwan?> _intipAwanKerja(SupabaseClient client, String kode) async {
   }
 }
 
+/// Hasil pemeriksaan Kode Usaha (v0.54.0): apakah usaha
+/// dengan kode itu benar ada di awan, plus sekilas isinya
+/// untuk layar masuk install pertama.
+class InfoKodeUsaha {
+  const InfoKodeUsaha({required this.ada, this.namaUsaha = '', this.jumlahCabang = 0});
+  final bool ada;
+  final String namaUsaha;
+  final int jumlahCabang;
+}
+
+/// Jahitan tes pemeriksaan kode usaha (pola jahitanHapusCloud):
+/// bila diisi, dipakai menggantikan panggilan awan sungguhan.
+/// Produksi selalu null.
+Future<InfoKodeUsaha> Function(String kode)? jahitanPeriksaKodeUsaha;
+
+/// Periksa apakah Kode Usaha ada di awan (v0.54.0) — HANYA
+/// membaca. Usaha dianggap ada bila ada baris pengaturan,
+/// cabang, menu, atau baris avoera_items untuk kode itu.
+/// Melempar error bila server tidak terjangkau, supaya
+/// pemanggil bisa membedakan "kode tidak ditemukan" dari
+/// "internet bermasalah" — dua-duanya tidak boleh membuat
+/// usaha diam-diam.
+Future<InfoKodeUsaha> periksaKodeUsaha({
+  required String supabaseUrl,
+  required String anonKey,
+  required String kode,
+}) async {
+  var url = supabaseUrl.trim();
+  while (url.endsWith('/')) {
+    url = url.substring(0, url.length - 1);
+  }
+  final client = SupabaseClient(
+    url,
+    anonKey.trim(),
+    headers: {'x-business-key': kode},
+    authOptions: const AuthClientOptions(autoRefreshToken: false),
+  );
+  try {
+    return await _periksaKodeUsahaKerja(client, kode).timeout(const Duration(seconds: 20));
+  } finally {
+    await client.dispose();
+  }
+}
+
+Future<InfoKodeUsaha> _periksaKodeUsahaKerja(SupabaseClient client, String kode) async {
+  final barisSet = await client.from('avoera_settings').select('data').eq('business_key', kode).eq('id', 'main');
+  var nama = '';
+  if (barisSet.isNotEmpty && barisSet.first['data'] is Map) {
+    nama = (barisSet.first['data'] as Map)['businessName'] as String? ?? '';
+  }
+  final barisCabang = await client.from('avoera_branches').select('id').eq('business_key', kode);
+  if (barisSet.isNotEmpty || barisCabang.isNotEmpty) {
+    return InfoKodeUsaha(ada: true, namaUsaha: nama, jumlahCabang: barisCabang.length);
+  }
+  final barisMenu = await client.from('avoera_menus').select('id').eq('business_key', kode).limit(1);
+  if (barisMenu.isNotEmpty) return InfoKodeUsaha(ada: true, namaUsaha: nama);
+  final barisItem = await client.from('avoera_items').select('id').eq('business_key', kode).limit(1);
+  return InfoKodeUsaha(ada: barisItem.isNotEmpty, namaUsaha: nama);
+}
+
 Future<HasilSinkron> sinkronkanSupabase({
   required AppSettings settings,
   required List<MenuItem> menus,
@@ -767,6 +827,13 @@ Future<HasilSinkron> sinkronkanSupabase({
   required List<Branch> branches,
   required List<TxRecord> transactions,
   bool perbaruiSemua = false,
+
+  /// Tarik-dulu (v0.54.0): gabung usaha dari perangkat baru.
+  /// TIDAK ADA unggahan apa pun — data lokal perangkat baru
+  /// (contoh/kosong) tidak boleh menimpa awan sebelum
+  /// muatan awal selesai ditarik. Unggahan baru jalan pada
+  /// sinkron normal berikutnya sesudah data awan mendarat.
+  bool tarikDulu = false,
   Map<String, Set<String>> dikenal = const {},
   DataEkstra? extras,
   bool strukKotor = false,
@@ -801,6 +868,7 @@ Future<HasilSinkron> sinkronkanSupabase({
       branches: branches,
       transactions: transactions,
       perbaruiSemua: perbaruiSemua,
+      tarikDulu: tarikDulu,
       dikenal: dikenal,
       extras: extras,
       strukKotor: strukKotor,
@@ -825,6 +893,7 @@ Future<HasilSinkron> _kerjakanSinkron(
   required List<Branch> branches,
   required List<TxRecord> transactions,
   bool perbaruiSemua = false,
+  bool tarikDulu = false,
   Map<String, Set<String>> dikenal = const {},
   DataEkstra? extras,
   bool strukKotor = false,
@@ -882,10 +951,16 @@ Future<HasilSinkron> _kerjakanSinkron(
   // servernya dibersihkan lewat daftar penanda hapus
   // (cabangTerhapus), hanya untuk id yang memang ditandai DAN
   // pernah dikenal perangkat ini.
-  await bersihkanHantu('menus', 'avoera_menus', {for (final m in menus) m.id});
-  await bersihkanHantu('ingredients', 'avoera_ingredients', {for (final i in ingredients) i.id});
+  // Tarik-dulu (v0.54.0): perangkat baru yang baru gabung
+  // TIDAK menghapus dan TIDAK mengunggah apa pun — data
+  // contoh/kosong lokal tidak boleh menyentuh awan sebelum
+  // muatan awal selesai ditarik (anti-timpa mutlak).
+  if (!tarikDulu) {
+    await bersihkanHantu('menus', 'avoera_menus', {for (final m in menus) m.id});
+    await bersihkanHantu('ingredients', 'avoera_ingredients', {for (final i in ingredients) i.id});
+  }
   final dikenalCabang = dikenal['branches'] ?? const <String>{};
-  if (settings.cabangTerhapus.isNotEmpty && dikenalCabang.isNotEmpty) {
+  if (!tarikDulu && settings.cabangTerhapus.isNotEmpty && dikenalCabang.isNotEmpty) {
     try {
       final rows = await client.from('avoera_branches').select('id').eq('business_key', kode);
       final idServer = {for (final r in rows) r['id'] as String};
@@ -904,6 +979,14 @@ Future<HasilSinkron> _kerjakanSinkron(
   // tabel gagal tidak membatalkan tabel lain, dan kegagalannya
   // tercatat untuk halaman Status Sinkronisasi) ----------
   Future<void> unggah(String kunci, String label, String tabel, List<Map<String, dynamic>> baris, {bool walauKosong = false}) async {
+    if (tarikDulu) {
+      // Anti-timpa (v0.54.0): tidak ada unggahan pada
+      // sinkron tarik-dulu, termasuk baris pengaturan —
+      // pengaturan bawaan perangkat baru tidak boleh
+      // menimpa pengaturan usaha di awan.
+      catat(kunci, label, true, 0);
+      return;
+    }
     if (baris.isEmpty && !walauKosong) {
       catat(kunci, label, true, 0);
       return;
@@ -1029,7 +1112,10 @@ Future<HasilSinkron> _kerjakanSinkron(
         final gab = gabungEkstra(lokal: extras, server: server, dikenal: dikenal, strukKotor: strukKotor, draftKotor: draftKotor, kotor: ekstraKotor);
         ekstraGabung = gab;
         try {
-          await client.from('avoera_settings').upsert([barisData('extras', gab.toJson())]);
+          // Tarik-dulu: blob tidak ditulis ulang (anti-timpa).
+          if (!tarikDulu) {
+            await client.from('avoera_settings').upsert([barisData('extras', gab.toJson())]);
+          }
           catat('extras', 'Data Lainnya', true, gab.jumlah);
           ekstraDikenal.addAll(dikenalEkstra(gab));
         } catch (e) {
@@ -1049,6 +1135,14 @@ Future<HasilSinkron> _kerjakanSinkron(
         );
         ekstraGabung = hasilBaris.gabungan;
         try {
+          // Tarik-dulu (v0.54.0): hasil gabungan hanya
+          // diterapkan lokal; upsert/hapus baris + cermin
+          // blob menunggu sinkron normal berikutnya, sesudah
+          // data awan benar-benar mendarat di perangkat ini.
+          if (tarikDulu) {
+            catat('extras', 'Data Lainnya', true, hasilBaris.gabungan.jumlah);
+            ekstraDikenal.addAll(dikenalEkstra(hasilBaris.gabungan));
+          } else {
           if (hasilBaris.upsert.isNotEmpty) {
             await client.from('avoera_items').upsert([
               for (final u in hasilBaris.upsert) {'business_key': kode, ...u},
@@ -1065,6 +1159,7 @@ Future<HasilSinkron> _kerjakanSinkron(
           await client.from('avoera_settings').upsert([barisData('extras', hasilBaris.cermin)]);
           catat('extras', 'Data Lainnya', true, hasilBaris.gabungan.jumlah);
           ekstraDikenal.addAll(dikenalEkstra(hasilBaris.gabungan));
+          }
         } catch (e) {
           // Gabungan tetap diterapkan lokal; potret shell
           // hanya diperbarui bila bagian ini berhasil, jadi
