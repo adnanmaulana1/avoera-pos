@@ -19,11 +19,26 @@ import '../ikon.dart';
 /// (pin_screen.dart): logo, nama usaha, titik PIN, papan
 /// angka lingkaran.
 class LoginKasirScreen extends StatefulWidget {
-  const LoginKasirScreen({super.key, required this.kasir, required this.businessName, required this.onLogin});
+  const LoginKasirScreen({
+    super.key,
+    required this.kasir,
+    required this.businessName,
+    required this.onLogin,
+    this.pinPemilikHash = '',
+    this.onJadikanOwner,
+  });
 
   final List<AkunKasir> kasir;
   final String businessName;
   final ValueChanged<AkunKasir> onLogin;
+
+  /// Hash PIN pemilik lama (bila terpasang) — salah satu
+  /// bukti yang diterima pengaman tanpa Owner di bawah.
+  final String pinPemilikHash;
+
+  /// Pengaman tanpa Owner (v0.53.0): dipanggil sesudah PIN
+  /// terbukti untuk menaikkan akun terpilih jadi Owner.
+  final ValueChanged<AkunKasir>? onJadikanOwner;
 
   @override
   State<LoginKasirScreen> createState() => _LoginKasirScreenState();
@@ -33,6 +48,13 @@ class _LoginKasirScreenState extends State<LoginKasirScreen> with SingleTickerPr
   AkunKasir? _terpilih;
   String _input = '';
   String? _error;
+
+  /// Mode menetapkan Owner (pengaman tanpa Owner): kartu
+  /// yang diketuk dipilih untuk dinaikkan, PIN-nya yang
+  /// membuktikan.
+  bool _modeOwner = false;
+
+  bool get _tanpaOwner => widget.kasir.isNotEmpty && !adaOwnerAkun(widget.kasir) && widget.onJadikanOwner != null;
   late final AnimationController _goyang;
 
   @override
@@ -70,7 +92,15 @@ class _LoginKasirScreenState extends State<LoginKasirScreen> with SingleTickerPr
     HapticFeedback.selectionClick();
     final baru = _input + d;
     if (baru.length == 4) {
-      if (hashPin(baru) == k.pinHash) {
+      final hash = hashPin(baru);
+      if (_modeOwner) {
+        // Menaikkan peran wajib membuktikan PIN akun yang
+        // dinaikkan, atau PIN pemilik lama bila terpasang.
+        if (hash == k.pinHash || (widget.pinPemilikHash.isNotEmpty && hash == widget.pinPemilikHash)) {
+          widget.onJadikanOwner!(k);
+          return;
+        }
+      } else if (hash == k.pinHash) {
         widget.onLogin(k);
         return;
       }
@@ -183,7 +213,14 @@ class _LoginKasirScreenState extends State<LoginKasirScreen> with SingleTickerPr
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Expanded(flex: 2, child: SizedBox()),
-        _kepala('Login Kasir', 'Siapa yang bertugas? Pilih nama untuk mulai.'),
+        _kepala(
+          _modeOwner ? 'Tetapkan Owner' : 'Login Kasir',
+          _modeOwner ? 'Pilih akun yang akan dijadikan Owner, lalu masukkan PIN akun itu.' : 'Siapa yang bertugas? Pilih nama untuk mulai.',
+        ),
+        if (_tanpaOwner) ...[
+          const SizedBox(height: AppSpacing.lg),
+          _spandukTanpaOwner(),
+        ],
         const SizedBox(height: AppSpacing.xl),
         // Baris manual dua kolom — BUKAN GridView: viewport
         // shrinkWrap tidak mendukung dimensi intrinsik yang
@@ -210,6 +247,56 @@ class _LoginKasirScreenState extends State<LoginKasirScreen> with SingleTickerPr
         ),
         const SizedBox(height: AppSpacing.lg),
       ],
+    );
+  }
+
+  /// Pengaman tanpa Owner (v0.53.0, kejadian nyata
+  /// 2026-12-18): akun ada tapi tidak ada yang Owner —
+  /// aplikasi terkunci dari pengaturan dan tidak ada jalan
+  /// masuk Owner dari dalam aplikasi. Spanduk ini jalan
+  /// keluarnya: tetapkan satu akun jadi Owner dengan
+  /// membuktikan PIN-nya.
+  Widget _spandukTanpaOwner() {
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.warningSoft,
+        border: Border.all(color: AppColors.warningBorder),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Ikon.warning_amber_outlined, size: 20, color: AppColors.warning),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  'Belum ada akun Owner',
+                  style: AppText.body.copyWith(fontWeight: FontWeight.w700, color: AppColors.ink),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'Semua akun yang ada berperan Kasir, jadi pengaturan terkunci. Tetapkan satu akun jadi Owner untuk membuka lagi.',
+            style: AppText.small.copyWith(color: AppColors.muted),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          if (_modeOwner)
+            OutlinedButton(
+              onPressed: () => setState(() => _modeOwner = false),
+              child: const Text('Batal — kembali login biasa'),
+            )
+          else
+            FilledButton(
+              onPressed: () => setState(() => _modeOwner = true),
+              child: const Text('Tetapkan Owner'),
+            ),
+        ],
+      ),
     );
   }
 
@@ -258,8 +345,13 @@ class _LoginKasirScreenState extends State<LoginKasirScreen> with SingleTickerPr
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Expanded(flex: 2, child: SizedBox()),
-        _kepala('Login Kasir', 'Halo, ${k.nama} — masukkan PIN kamu.'),
-        const SizedBox(height: 26),
+        _kepala(
+          _modeOwner ? 'Tetapkan Owner' : 'Login Kasir',
+          _modeOwner
+              ? 'Masukkan PIN ${k.nama} untuk jadi Owner.${widget.pinPemilikHash.isNotEmpty ? ' PIN pemilik lama juga bisa.' : ''}'
+              : 'Halo, ${k.nama} — masukkan PIN kamu.',
+        ),
+        const SizedBox(height: 18),
         AnimatedBuilder(
           animation: _goyang,
           builder: (_, child) {
@@ -287,7 +379,7 @@ class _LoginKasirScreenState extends State<LoginKasirScreen> with SingleTickerPr
             fontWeight: gagal ? FontWeight.w600 : FontWeight.w400,
           ),
         ),
-        const SizedBox(height: 30),
+        const SizedBox(height: 20),
         for (final baris in [
           ['1', '2', '3'],
           ['4', '5', '6'],

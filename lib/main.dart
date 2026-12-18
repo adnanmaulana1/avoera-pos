@@ -1689,6 +1689,21 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _jadwalkanPengingatTutupKasir();
   }
 
+  /// Pengaman tanpa Owner (v0.53.0): ada akun tapi tidak
+  /// ada yang peran Owner (kejadian nyata 2026-12-18: dua
+  /// akun dibuat sebelum role ada, dua-duanya terbaca
+  /// Kasir, aplikasi terkunci dari pengaturan). Dari layar
+  /// login satu akun bisa ditetapkan jadi Owner sesudah
+  /// membuktikan PIN akun itu / PIN pemilik lama — di sini
+  /// perannya dinaikkan, disimpan, disinkronkan, lalu
+  /// langsung masuk sebagai akun itu.
+  void _jadikanOwner(AkunKasir k) {
+    setState(() => k.peran = AkunKasir.peranOwner);
+    LocalStore.saveKasir(_kasir);
+    _extraBerubah();
+    _kasirMasuk(k);
+  }
+
   /// Ganti Kasir (drawer/sidebar): kembali ke layar login
   /// TANPA menutup sesi yang sedang terbuka — sesi tetap
   /// jalan, kasir berikutnya yang memegangnya. Pengingat
@@ -2416,6 +2431,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       strukKotor: _strukKotor,
       draftKotor: _draftKotor,
       ekstraKotor: ekstraKotorDariSnapshot(lokal: ekstraLokal, snapshot: _ekstraSnapshot ?? DataEkstra()),
+      ekstraSnapshot: _ekstraSnapshot,
     ).then((h) {
       _syncTimeoutTimer?.cancel();
       if (!selesai.isCompleted) selesai.complete(h);
@@ -3058,6 +3074,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         kasir: _kasir,
         businessName: _settings.businessName,
         onLogin: _kasirMasuk,
+        pinPemilikHash: _settings.pinHash,
+        onJadikanOwner: _jadikanOwner,
       );
     }
     final screens = <Widget>[

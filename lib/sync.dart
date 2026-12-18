@@ -256,6 +256,334 @@ Map<String, Set<String>> dikenalEkstra(DataEkstra g) => {
       'x:kasir': {for (final k in g.kasir) k.id},
     };
 
+/// Sublist data ekstra yang sejak v0.53.0 disimpan sebagai
+/// BARIS SENDIRI-SENDIRI di tabel `avoera_items`
+/// (business_key, jenis, id, data, updated_at) — bukan lagi
+/// hanya di dalam satu blob 'extras'. Nama jenis persis
+/// nama kunci blob-nya. Desain struk & draf keranjang
+/// (objek tunggal) tetap tinggal di blob.
+const sublistBarisEkstra = ['promos', 'expenses', 'hutang', 'mutasi', 'sesi', 'dapur', 'pemasukan', 'kasir'];
+
+/// Jenis baris penanda hapus di `avoera_items`: id-nya
+/// `<sub>:<id item>`. Penanda ini yang membuat penghapusan
+/// menyebar ke perangkat lain dan tidak hidup lagi dari
+/// cermin blob perangkat versi lama — di dunia blob murni
+/// penghapusan antar perangkat memang tidak pernah menyebar
+/// (yang menghapus mengunggah blob tanpa itemnya, perangkat
+/// lain menggabung dan mengunggahnya kembali).
+const jenisPenandaHapus = 'hapus';
+
+/// Hasil gabungan baris (v0.53.0): data gabungan siap
+/// diterapkan shell, baris yang harus di-upsert, baris yang
+/// harus dihapus, dan cermin blob untuk perangkat versi
+/// lama yang masih membaca/menulis blob.
+class HasilGabungBaris {
+  HasilGabungBaris({required this.gabungan, required this.upsert, required this.hapusBaris, required this.cermin});
+
+  final DataEkstra gabungan;
+
+  /// Baris siap upsert: {jenis, id, data, updated_at}
+  /// (business_key ditambah pemanggil). HANYA item yang
+  /// berubah/baru/terimpor — bukan seluruh daftar.
+  final List<Map<String, dynamic>> upsert;
+
+  /// Baris yang harus dihapus (item terhapus lokal atau
+  /// penanda hapus yang kalah oleh edit lokal).
+  final List<({String jenis, String id})> hapusBaris;
+
+  /// Isi blob 'extras' cermin: sublist hasil gabungan
+  /// (dengan cap diubahPada bila dikenal) + struk/draft.
+  final Map<String, dynamic> cermin;
+}
+
+/// Kesamaan isi JSON yang dalam (peta/daftar/skalar),
+/// mengabaikan cap 'diubahPada' di tingkat teratas item.
+/// Perbandingan teks JSON tidak cukup: jsonb Postgres tidak
+/// menjaga urutan kunci, jadi salinan baris dan salinan
+/// model bisa beda urutan walau isinya sama persis.
+bool _samaIsiItem(Map<String, dynamic>? a, Map<String, dynamic>? b) {
+  if (a == null || b == null) return a == b;
+  bool sama(Object? x, Object? y) {
+    if (x is Map && y is Map) {
+      if (x.length != y.length) return false;
+      for (final k in x.keys) {
+        if (!y.containsKey(k) || !sama(x[k], y[k])) return false;
+      }
+      return true;
+    }
+    if (x is List && y is List) {
+      if (x.length != y.length) return false;
+      for (var i = 0; i < x.length; i++) {
+        if (!sama(x[i], y[i])) return false;
+      }
+      return true;
+    }
+    return x == y;
+  }
+
+  final aa = {...a}..remove('diubahPada');
+  final bb = {...b}..remove('diubahPada');
+  return sama(aa, bb);
+}
+
+DateTime? _capItem(Map<String, dynamic>? j) {
+  final c = j?['diubahPada'];
+  return c is String ? DateTime.tryParse(c) : null;
+}
+
+/// Gabungan data ekstra per baris (v0.53.0, fungsi murni).
+///
+/// Kenapa: sublist blob hidup dalam SATU berkas; tiap
+/// sinkron mengunggah seluruh berkas, jadi dua perangkat
+/// yang sinkron berdekatan saling menimpa (penutupan kasir
+/// hilang tertimpa salinan lama — keluhan berulang Adnan).
+/// Sekarang tiap item adalah baris sendiri di
+/// `avoera_items`; perangkat hanya meng-upsert item yang
+/// berubah, jadi perubahan perangkat lain pada item lain
+/// tidak pernah tertimpa.
+///
+/// Sumber per item: lokal perangkat ini, baris server,
+/// blob server (cermin untuk perangkat versi lama +
+/// tulisan perangkat versi lama), dan potret hasil
+/// gabungan sinkron terakhir yang berhasil (dasar
+/// "berubah sejak sinkron terakhir"). Aturannya:
+/// - Edit lokal (kotor vs potret) menang atas semuanya,
+///   termasuk penanda hapus — pola v0.41.0 dipertahankan.
+/// - Hapus lokal menang atas baris yang tidak berubah;
+///   edit dari perangkat lain mengalahkan hapus lokal
+///   (aman untuk data uang: yang diedit tidak hilang).
+/// - Penanda hapus dari perangkat lain menghapus item
+///   lokal yang tidak berubah, dan memblokir item itu
+///   hidup lagi dari blob perangkat lama.
+/// - Baris vs blob sama-sama berubah: cap diubahPada
+///   terbaru menang; blob tanpa cap (tulisan perangkat
+///   lama / cermin lama) kalah dari baris — kecuali
+///   penutupan sesi dari perangkat lama (ditutupPada
+///   terisi melawan baris yang masih terbuka) tetap
+///   diimpor, dan blob tidak pernah boleh MEMBUKA LAGI
+///   sesi yang di potret sudah tertutup (unggahan basi
+///   perangkat lama tidak membatalkan penutupan).
+/// - Blob berubah sendirian (perangkat lama mengubah /
+///   migrasi pertama): diimpor dan di-upsert jadi baris.
+///   Kunci yang tidak dikenal perangkat lama (peran akun,
+///   cap) dipertahankan dari potret/baris supaya edit nama
+///   dari aplikasi lama tidak menurunkan Owner jadi Kasir.
+/// - Penghapusan lewat blob TIDAK diimpor: blob yang
+///   kehilangan item tidak bisa dibedakan dari unggahan
+///   basi yang belum melihat item itu. Hapus dari
+///   perangkat lama baru menyebar sesudah perangkat itu
+///   update — batas masa peralihan yang disadari.
+/// - Item pemenang yang belum punya baris (migrasi)
+///   di-upsert; mutasi dipangkas 800 terbaru, sisanya
+///   dihapus barisnya + diberi penanda.
+HasilGabungBaris gabungBarisEkstra({
+  required DataEkstra lokal,
+  required DataEkstra snapshot,
+  required Map<String, Set<String>> dikenal,
+  required Map<String, Set<String>> kotor,
+  required List<Map<String, dynamic>> barisServer,
+  required Map<String, dynamic>? blobServer,
+  required bool strukKotor,
+  required bool draftKotor,
+  required DateTime sekarang,
+}) {
+  final capSekarang = sekarang.toUtc().toIso8601String();
+  final lokalJson = lokal.toJson();
+  final snapshotJson = snapshot.toJson();
+
+  // Baris server dipisah: item hidup per jenis + penanda.
+  final barisPerJenis = <String, Map<String, Map<String, dynamic>>>{
+    for (final sub in sublistBarisEkstra) sub: {},
+  };
+  final penanda = <String, Map<String, dynamic>>{}; // '<sub>:<id>' -> data penanda
+  for (final r in barisServer) {
+    final jenis = r['jenis'] as String?;
+    final id = r['id'] as String?;
+    final data = r['data'];
+    if (jenis == null || id == null || data is! Map) continue;
+    if (jenis == jenisPenandaHapus) {
+      penanda[id] = data.cast<String, dynamic>();
+    } else if (barisPerJenis.containsKey(jenis)) {
+      barisPerJenis[jenis]![id] = data.cast<String, dynamic>();
+    }
+  }
+
+  Map<String, Map<String, dynamic>> petaDari(Object? mentah) {
+    if (mentah is! List) return {};
+    return {
+      for (final e in mentah)
+        if (e is Map && e['id'] is String) e['id'] as String: e.cast<String, dynamic>(),
+    };
+  }
+
+  final upsert = <Map<String, dynamic>>[];
+  final hapusBaris = <({String jenis, String id})>[];
+  final cermin = <String, dynamic>{};
+  final gabunganJson = <String, dynamic>{};
+
+  void antreUpsert(String jenis, String id, Map<String, dynamic> data) {
+    upsert.add({'jenis': jenis, 'id': id, 'data': data, 'updated_at': capSekarang});
+  }
+
+  for (final sub in sublistBarisEkstra) {
+    final lo = petaDari(lokalJson[sub]);
+    final sn = petaDari(snapshotJson[sub]);
+    final rw = barisPerJenis[sub]!;
+    final bl = petaDari(blobServer?[sub]);
+    final kotorSub = kotor['x:$sub'] ?? const <String>{};
+    final dikenalSub = dikenal['x:$sub'] ?? const <String>{};
+
+    // Urutan hasil: urutan lokal dulu (tampilan tidak
+    // melompat), lalu id yang hanya ada di sumber lain.
+    final urutanId = <String>[
+      ...lo.keys,
+      for (final id in rw.keys)
+        if (!lo.containsKey(id)) id,
+      for (final id in bl.keys)
+        if (!lo.containsKey(id) && !rw.containsKey(id)) id,
+      for (final id in sn.keys)
+        if (!lo.containsKey(id) && !rw.containsKey(id) && !bl.containsKey(id)) id,
+    ];
+
+    final pemenang = <String, Map<String, dynamic>>{};
+
+    for (final id in urutanId) {
+      final l = lo[id];
+      final s = sn[id];
+      final r = rw[id];
+      var b = bl[id];
+      final tanda = penanda['$sub:$id'];
+      final lKotor = l != null && kotorSub.contains(id);
+      final lHapus = l == null && s != null && dikenalSub.contains(id);
+      final rBerubah = r != null && !_samaIsiItem(r, s);
+      var bBerubah = b != null && !_samaIsiItem(b, s);
+
+      // Blob dari perangkat lama kehilangan kunci yang
+      // belum dikenalnya (peran akun v0.52.0, cap): kunci
+      // itu dipertahankan dari baris/potret, lalu perubahan
+      // blob dinilai ulang — edit nama dari aplikasi lama
+      // tidak boleh menurunkan Owner jadi Kasir.
+      if (b != null && bBerubah) {
+        final acuan = r ?? s;
+        if (acuan != null) {
+          final dilengkapi = {...b};
+          for (final kunci in acuan.keys) {
+            if (!dilengkapi.containsKey(kunci)) dilengkapi[kunci] = acuan[kunci];
+          }
+          b = dilengkapi;
+          bBerubah = !_samaIsiItem(b, s);
+        }
+      }
+      // Blob tidak pernah membuka lagi sesi tertutup.
+      final blobMembukaLagi = sub == 'sesi' && s != null && s['ditutupPada'] != null && b != null && b['ditutupPada'] == null;
+
+      Map<String, dynamic>? menang;
+      if (lKotor) {
+        // Edit lokal menang atas semuanya, termasuk penanda
+        // hapus perangkat lain.
+        menang = {...l, 'diubahPada': capSekarang};
+        antreUpsert(sub, id, menang);
+        if (tanda != null) hapusBaris.add((jenis: jenisPenandaHapus, id: '$sub:$id'));
+      } else if (lHapus) {
+        if (rBerubah) {
+          // Diedit perangkat lain sesudah potret: edit
+          // mengalahkan hapus lokal, item hidup lagi di sini.
+          menang = r;
+        } else {
+          // Hapus lokal menyebar: baris dihapus + penanda
+          // dipasang supaya perangkat lain ikut menghapus
+          // dan blob lama tidak menghidupkannya lagi.
+          if (r != null) hapusBaris.add((jenis: sub, id: id));
+          if (tanda == null) {
+            antreUpsert(jenisPenandaHapus, '$sub:$id', {'diubahPada': capSekarang});
+          }
+          menang = null;
+        }
+      } else if (tanda != null && r == null) {
+        // Dihapus perangkat lain; lokal tidak berubah →
+        // terima penghapusan. Blob yang masih memuatnya
+        // (perangkat lama) diabaikan.
+        menang = null;
+      } else if (rBerubah && bBerubah && !blobMembukaLagi) {
+        final rr = r;
+        final bb = b!;
+        final capR = _capItem(rr);
+        final capB = _capItem(bb);
+        // Penutupan sesi dari perangkat lama tetap diimpor
+        // walau baris ikut berubah (mis. catatan diedit
+        // perangkat baru): yang tertutup tidak boleh kalah
+        // oleh yang masih terbuka.
+        final blobMenutupSesi = sub == 'sesi' && bb['ditutupPada'] != null && rr['ditutupPada'] == null;
+        if (blobMenutupSesi || (capB != null && (capR == null || capB.isAfter(capR)))) {
+          menang = {...bb, 'diubahPada': capB?.toUtc().toIso8601String() ?? capSekarang};
+          antreUpsert(sub, id, menang);
+        } else {
+          menang = r;
+        }
+      } else if (bBerubah && !blobMembukaLagi) {
+        // Perubahan perangkat lama / migrasi union: impor
+        // ke baris. Cap lama dipertahankan bila ada.
+        menang = {...b!, 'diubahPada': _capItem(b)?.toUtc().toIso8601String() ?? capSekarang};
+        antreUpsert(sub, id, menang);
+      } else if (rBerubah) {
+        menang = r;
+      } else {
+        // Tidak ada yang berubah: pemenang keadaan sekarang.
+        // Belum punya baris (migrasi pertama) → upsert.
+        menang = l ?? r ?? b;
+        if (menang != null && r == null) {
+          menang = {...menang, 'diubahPada': _capItem(menang)?.toUtc().toIso8601String() ?? capSekarang};
+          antreUpsert(sub, id, menang);
+        } else if (menang != null && r != null && _capItem(menang) == null && _capItem(r) != null) {
+          // Cermin membawa cap baris supaya perangkat lama
+          // yang mengunggah ulang tidak terlihat "berubah".
+          menang = {...menang, 'diubahPada': r['diubahPada']};
+        }
+      }
+      if (menang != null) pemenang[id] = menang;
+    }
+
+    var daftarMenang = [for (final id in urutanId) if (pemenang[id] != null) pemenang[id]!];
+    if (sub == 'mutasi') {
+      // Terbaru di depan, cap 800 seperti penulis lokal.
+      daftarMenang.sort((a, b) => (b['waktu'] as String? ?? '').compareTo(a['waktu'] as String? ?? ''));
+      if (daftarMenang.length > 800) {
+        for (final lebih in daftarMenang.sublist(800)) {
+          final idLebih = lebih['id'] as String;
+          if (rw.containsKey(idLebih)) hapusBaris.add((jenis: sub, id: idLebih));
+          if (!penanda.containsKey('$sub:$idLebih')) {
+            antreUpsert(jenisPenandaHapus, '$sub:$idLebih', {'diubahPada': capSekarang});
+          }
+        }
+        daftarMenang = daftarMenang.sublist(0, 800);
+      }
+    }
+    gabunganJson[sub] = daftarMenang;
+    cermin[sub] = daftarMenang;
+  }
+
+  // Benda tunggal tetap di blob, aturan kotor yang sama
+  // seperti gabungEkstra.
+  final serverEkstra = blobServer == null ? DataEkstra() : DataEkstra.fromJson(blobServer);
+  final strukMenang = strukKotor ? (lokal.struk ?? serverEkstra.struk) : (serverEkstra.struk ?? lokal.struk);
+  final draftMenang = draftKotor ? (lokal.draft ?? serverEkstra.draft) : (serverEkstra.draft ?? lokal.draft);
+  if (strukMenang != null) {
+    gabunganJson['struk'] = strukMenang.toJson();
+    cermin['struk'] = strukMenang.toJson();
+  }
+  if (draftMenang != null) {
+    gabunganJson['draft'] = draftMenang.toJson();
+    cermin['draft'] = draftMenang.toJson();
+  }
+
+  return HasilGabungBaris(
+    gabungan: DataEkstra.fromJson(gabunganJson),
+    upsert: upsert,
+    hapusBaris: hapusBaris,
+    cermin: cermin,
+  );
+}
+
 class HasilSinkron {
   HasilSinkron({
     required this.menus,
@@ -361,7 +689,7 @@ Future<void> hapusSemuaDataCloud(AppSettings settings) async {
     authOptions: const AuthClientOptions(autoRefreshToken: false),
   );
   try {
-    for (final tabel in ['avoera_transactions', 'avoera_menus', 'avoera_ingredients', 'avoera_branches', 'avoera_settings']) {
+    for (final tabel in ['avoera_transactions', 'avoera_menus', 'avoera_ingredients', 'avoera_branches', 'avoera_settings', 'avoera_items']) {
       await client.from(tabel).delete().eq('business_key', kode);
     }
   } finally {
@@ -444,6 +772,7 @@ Future<HasilSinkron> sinkronkanSupabase({
   bool strukKotor = false,
   bool draftKotor = false,
   Map<String, Set<String>> ekstraKotor = const {},
+  DataEkstra? ekstraSnapshot,
 }) async {
   final kode = settings.businessKey.trim();
   // Jaring pengaman kedua (selain pembersihan saat disimpan):
@@ -477,6 +806,7 @@ Future<HasilSinkron> sinkronkanSupabase({
       strukKotor: strukKotor,
       draftKotor: draftKotor,
       ekstraKotor: ekstraKotor,
+      ekstraSnapshot: ekstraSnapshot,
     );
   } finally {
     // WAJIB dibuang: SupabaseClient menyalakan timer auto-refresh
@@ -500,6 +830,7 @@ Future<HasilSinkron> _kerjakanSinkron(
   bool strukKotor = false,
   bool draftKotor = false,
   Map<String, Set<String>> ekstraKotor = const {},
+  DataEkstra? ekstraSnapshot,
 }) async {
   final sekarang = DateTime.now().toUtc().toIso8601String();
   final rincian = <String, StatusTabel>{};
@@ -665,29 +996,82 @@ Future<HasilSinkron> _kerjakanSinkron(
   // Cabang berpenanda hapus TIDAK dipulihkan.
   final cabangFinal = pulihkanCabangYatim(cabangTersaring, txGabung, terhapus: terhapusSet);
 
-  // ---------- DATA LAINNYA (v0.22.0): promo,
-  // pengeluaran, hutang, mutasi, sesi, dapur, desain struk &
-  // draf keranjang — satu baris blob id 'extras' di tabel
-  // pengaturan. Alurnya beda dari tabel utama: TARIK DULU,
-  // gabung di sini, lalu unggah hasil gabungan. Mengunggah
-  // lokal lebih dulu akan menimpa blob perangkat lain sebelum
-  // sempat digabung. Tarikan gagal = bagian ini gagal dan data
-  // lokal dibiarkan (tidak ada unggahan buta).
+  // ---------- DATA LAINNYA: promo, pengeluaran, hutang,
+  // mutasi, sesi, dapur, pemasukan, akun kasir, desain
+  // struk & draf keranjang. Sejak v0.53.0 sublist-nya
+  // disimpan sebagai BARIS SENDIRI-SENDIRI di avoera_items
+  // (lihat gabungBarisEkstra): tarik blob + tarik baris,
+  // gabung per item, upsert hanya yang berubah, lalu blob
+  // ditulis ulang sebagai CERMIN untuk perangkat versi
+  // lama. Tabel baris tidak terjangkau (belum dibuat /
+  // galat) → jatuh ke perilaku blob lama persis
+  // (gabungEkstra + unggah blob), penjualan tidak pernah
+  // terblokir dan sinkron berikutnya mencoba lagi.
+  // Tarikan blob gagal = bagian ini gagal dan data lokal
+  // dibiarkan (tidak ada unggahan buta), seperti dulu.
   DataEkstra? ekstraGabung;
   final ekstraDikenal = <String, Set<String>>{};
   if (extras != null) {
     try {
       final rows = await client.from('avoera_settings').select('data').eq('business_key', kode).eq('id', 'extras');
       final serverJson = rows.isEmpty ? null : (rows.first['data'] as Map).cast<String, dynamic>();
-      final server = serverJson == null ? DataEkstra() : DataEkstra.fromJson(serverJson);
-      final gab = gabungEkstra(lokal: extras, server: server, dikenal: dikenal, strukKotor: strukKotor, draftKotor: draftKotor, kotor: ekstraKotor);
-      ekstraGabung = gab;
+
+      List<Map<String, dynamic>>? barisServer;
       try {
-        await client.from('avoera_settings').upsert([barisData('extras', gab.toJson())]);
-        catat('extras', 'Data Lainnya', true, gab.jumlah);
-        ekstraDikenal.addAll(dikenalEkstra(gab));
-      } catch (e) {
-        catat('extras', 'Data Lainnya', false, 0, e);
+        final rowsBaris = await client.from('avoera_items').select('jenis,id,data').eq('business_key', kode);
+        barisServer = [for (final r in rowsBaris) r.cast<String, dynamic>()];
+      } catch (_) {
+        barisServer = null; // tabel belum ada / galat → blob lama
+      }
+
+      if (barisServer == null) {
+        final server = serverJson == null ? DataEkstra() : DataEkstra.fromJson(serverJson);
+        final gab = gabungEkstra(lokal: extras, server: server, dikenal: dikenal, strukKotor: strukKotor, draftKotor: draftKotor, kotor: ekstraKotor);
+        ekstraGabung = gab;
+        try {
+          await client.from('avoera_settings').upsert([barisData('extras', gab.toJson())]);
+          catat('extras', 'Data Lainnya', true, gab.jumlah);
+          ekstraDikenal.addAll(dikenalEkstra(gab));
+        } catch (e) {
+          catat('extras', 'Data Lainnya', false, 0, e);
+        }
+      } else {
+        final hasilBaris = gabungBarisEkstra(
+          lokal: extras,
+          snapshot: ekstraSnapshot ?? DataEkstra(),
+          dikenal: dikenal,
+          kotor: ekstraKotor,
+          barisServer: barisServer,
+          blobServer: serverJson,
+          strukKotor: strukKotor,
+          draftKotor: draftKotor,
+          sekarang: DateTime.now(),
+        );
+        ekstraGabung = hasilBaris.gabungan;
+        try {
+          if (hasilBaris.upsert.isNotEmpty) {
+            await client.from('avoera_items').upsert([
+              for (final u in hasilBaris.upsert) {'business_key': kode, ...u},
+            ]);
+          }
+          final hapusPerJenis = <String, List<String>>{};
+          for (final h in hasilBaris.hapusBaris) {
+            (hapusPerJenis[h.jenis] ??= []).add(h.id);
+          }
+          for (final e in hapusPerJenis.entries) {
+            await client.from('avoera_items').delete().eq('business_key', kode).eq('jenis', e.key).inFilter('id', e.value);
+          }
+          // Cermin blob untuk perangkat versi lama.
+          await client.from('avoera_settings').upsert([barisData('extras', hasilBaris.cermin)]);
+          catat('extras', 'Data Lainnya', true, hasilBaris.gabungan.jumlah);
+          ekstraDikenal.addAll(dikenalEkstra(hasilBaris.gabungan));
+        } catch (e) {
+          // Gabungan tetap diterapkan lokal; potret shell
+          // hanya diperbarui bila bagian ini berhasil, jadi
+          // item kotor tetap kotor dan dicoba lagi sinkron
+          // berikutnya.
+          catat('extras', 'Data Lainnya', false, 0, e);
+        }
       }
     } catch (e) {
       catat('extras', 'Data Lainnya', false, 0, e);
