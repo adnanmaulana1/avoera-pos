@@ -310,6 +310,10 @@ class StatusTabel {
       );
 }
 
+/// Jahitan tes: payload pengaturan yang benar-benar diunggah,
+/// untuk membuktikan field khusus perangkat tidak ikut naik.
+Map<String, dynamic> pengaturanAmanUntukTes(AppSettings s) => _pengaturanAman(s);
+
 Map<String, dynamic> _pengaturanAman(AppSettings s) {
   final j = s.toJson();
   // Jangan unggah rahasia & data khusus perangkat ini.
@@ -322,6 +326,7 @@ Map<String, dynamic> _pengaturanAman(AppSettings s) {
     'businessKey',
     'lastSyncLabel',
     'modeTema',
+    'warnaTema',
     'branches',
     'activeBranchId',
     'backendBawaanDitanam',

@@ -232,7 +232,7 @@ class _PemilihFoto extends StatelessWidget {
                 shape: BoxShape.circle,
                 border: Border.all(color: AppColors.border),
               ),
-              child: const Icon(Ikon.photo_camera_outlined, size: 16, color: AppColors.accentDark),
+              child: Icon(Ikon.photo_camera_outlined, size: 16, color: AppColors.accentDark),
             ),
           ),
         ],

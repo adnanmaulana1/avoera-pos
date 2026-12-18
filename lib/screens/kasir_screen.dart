@@ -624,7 +624,7 @@ class _KasirScreenState extends State<KasirScreen> {
             Container(
               width: 64, height: 64,
               decoration: BoxDecoration(color: AppColors.accentSoft, shape: BoxShape.circle),
-              child: const Icon(Ikon.check, color: AppColors.accent, size: 36),
+              child: Icon(Ikon.check, color: AppColors.accent, size: 36),
             ),
             const SizedBox(height: AppSpacing.lg),
             Text('Pembayaran Berhasil', style: AppText.title.copyWith(fontWeight: FontWeight.w800)),

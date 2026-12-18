@@ -138,7 +138,7 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> {
                                               Container(
                                                 width: 9,
                                                 height: 9,
-                                                decoration: const BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
+                                                decoration: BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
                                               ),
                                           ],
                                         ),

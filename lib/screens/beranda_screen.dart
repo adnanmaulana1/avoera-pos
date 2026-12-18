@@ -144,13 +144,13 @@ class _BerandaScreenState extends State<BerandaScreen> {
               onPressed: widget.onSyncTap,
               icon: switch (widget.syncStatus) {
                 StatusSinkron.belumDiatur => Icon(Ikon.cloud_off_outlined, color: AppColors.muted),
-                StatusSinkron.menyinkron => const SizedBox(
+                StatusSinkron.menyinkron => SizedBox(
                     width: 22,
                     height: 22,
                     child: CircularProgressIndicator(strokeWidth: 2.4, color: AppColors.accent),
                   ),
-                StatusSinkron.tersinkron => const Icon(Ikon.cloud_done_outlined, color: AppColors.accentDark),
-                StatusSinkron.gagal => const Icon(Ikon.cloud_off_outlined, color: AppColors.danger),
+                StatusSinkron.tersinkron => Icon(Ikon.cloud_done_outlined, color: AppColors.accentDark),
+                StatusSinkron.gagal => Icon(Ikon.cloud_off_outlined, color: AppColors.danger),
               },
             ),
             IconButton(
@@ -182,7 +182,7 @@ class _BerandaScreenState extends State<BerandaScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(widget.branch.name, style: AppText.small.copyWith(color: AppColors.accentDark, fontWeight: FontWeight.w700)),
-                      const Icon(Ikon.expand_more, size: 16, color: AppColors.accentDark),
+                      Icon(Ikon.expand_more, size: 16, color: AppColors.accentDark),
                     ],
                   ),
                 ),
@@ -194,7 +194,7 @@ class _BerandaScreenState extends State<BerandaScreen> {
                 child: Text(widget.branch.name, style: AppText.small.copyWith(color: AppColors.accentDark, fontWeight: FontWeight.w700)),
               ),
             const SizedBox(width: AppSpacing.md),
-            Container(width: 8, height: 8, decoration: const BoxDecoration(color: AppColors.accent, shape: BoxShape.circle)),
+            Container(width: 8, height: 8, decoration: BoxDecoration(color: AppColors.accent, shape: BoxShape.circle)),
             const SizedBox(width: AppSpacing.sm),
             Text('Aktif', style: AppText.small.copyWith(color: AppColors.muted)),
           ],
@@ -344,7 +344,7 @@ class _BerandaScreenState extends State<BerandaScreen> {
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(color: AppColors.accentSoft, borderRadius: BorderRadius.circular(AppRadius.md)),
-                child: const Icon(Ikon.point_of_sale_outlined, color: AppColors.accentDark),
+                child: Icon(Ikon.point_of_sale_outlined, color: AppColors.accentDark),
               ),
               const SizedBox(width: AppSpacing.md),
               Expanded(
@@ -389,7 +389,7 @@ class _BerandaScreenState extends State<BerandaScreen> {
                         width: 56,
                         height: 56,
                         decoration: BoxDecoration(color: AppColors.accentSoft, borderRadius: BorderRadius.circular(AppRadius.md)),
-                        child: const Icon(Ikon.receipt_long_outlined, color: AppColors.accentDark, size: 28),
+                        child: Icon(Ikon.receipt_long_outlined, color: AppColors.accentDark, size: 28),
                       ),
                       const SizedBox(height: AppSpacing.md),
                       Text('Belum ada transaksi', style: AppText.subtitle),

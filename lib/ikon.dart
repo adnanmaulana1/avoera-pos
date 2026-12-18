@@ -91,6 +91,7 @@ class Ikon {
   static const IconData notifications_none_outlined = IconData(0xf19c, fontFamily: 'Lucide'); // bell
   static const IconData notifications_outlined = IconData(0xf19c, fontFamily: 'Lucide'); // bell
   static const IconData notifications_rounded = IconData(0xf19c, fontFamily: 'Lucide'); // bell
+  static const IconData palette_outlined = IconData(0xf41f, fontFamily: 'Lucide'); // palette
   static const IconData payments_outlined = IconData(0xf184, fontFamily: 'Lucide'); // banknote
   static const IconData percent_outlined = IconData(0xf43e, fontFamily: 'Lucide'); // percent
   static const IconData phone_outlined = IconData(0xf440, fontFamily: 'Lucide'); // phone
@@ -110,6 +111,7 @@ class Ikon {
   static const IconData receipt_long_outlined = IconData(0xf477, fontFamily: 'Lucide'); // receipt
   static const IconData receipt_outlined = IconData(0xf477, fontFamily: 'Lucide'); // receipt
   static const IconData refresh = IconData(0xf480, fontFamily: 'Lucide'); // refreshCw
+  static const IconData restart_alt_outlined = IconData(0xf491, fontFamily: 'Lucide'); // rotateCcw
   static const IconData undo = IconData(0xf557, fontFamily: 'Lucide'); // undo
   static const IconData block_outlined = IconData(0xf182, fontFamily: 'Lucide'); // ban
   static const IconData remove = IconData(0xf3dc, fontFamily: 'Lucide'); // minus

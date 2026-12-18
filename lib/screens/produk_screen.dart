@@ -616,7 +616,7 @@ class _ProdukScreenState extends State<ProdukScreen> {
                     child: InkWell(
                       customBorder: const CircleBorder(),
                       onTap: _lompatKeCari,
-                      child: const SizedBox(
+                      child: SizedBox(
                         width: 48,
                         height: 48,
                         child: Icon(Ikon.search, color: AppColors.accentDark, size: 23),

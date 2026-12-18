@@ -100,7 +100,7 @@ class _CabangScreenState extends State<CabangScreen> {
               children: [
                 Row(
                   children: [
-                    const Icon(Ikon.cloud_sync_outlined, color: AppColors.accentDark, size: 20),
+                    Icon(Ikon.cloud_sync_outlined, color: AppColors.accentDark, size: 20),
                     const SizedBox(width: AppSpacing.sm),
                     Text('Sinkron Antar Cabang', style: AppText.body.copyWith(fontWeight: FontWeight.w700)),
                   ],
@@ -145,7 +145,7 @@ class _CabangScreenState extends State<CabangScreen> {
                 children: [
                   for (final b in branches)
                     ListTile(
-                      leading: const Icon(Ikon.storefront_outlined, color: AppColors.accentDark),
+                      leading: Icon(Ikon.storefront_outlined, color: AppColors.accentDark),
                       title: Text(b.name, style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
                       subtitle: Text(
                         b.id == activeBranchId
@@ -156,7 +156,7 @@ class _CabangScreenState extends State<CabangScreen> {
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (b.id == activeBranchId) const StatusChip(label: 'Aktif', color: AppColors.accent),
+                          if (b.id == activeBranchId) StatusChip(label: 'Aktif', color: AppColors.accent),
                           if (widget.onEditBranch != null)
                             IconButton(
                               tooltip: 'Ubah cabang',
@@ -190,7 +190,7 @@ class _CabangScreenState extends State<CabangScreen> {
                     ),
                   const Divider(height: 1),
                   ListTile(
-                    leading: const Icon(Ikon.add_business_outlined, color: AppColors.accentDark),
+                    leading: Icon(Ikon.add_business_outlined, color: AppColors.accentDark),
                     title: Text('Tambah Cabang', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
                     subtitle: Text('Wizard cabang baru', style: AppText.small.copyWith(color: AppColors.muted)),
                     onTap: () async {

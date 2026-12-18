@@ -25,6 +25,7 @@ import 'screens/laporan_screen.dart';
 import 'screens/stok_screen.dart';
 import 'screens/opname_screen.dart';
 import 'screens/pengaturan_screen.dart';
+import 'screens/warna_tema_screen.dart';
 import 'screens/resep_screen.dart';
 import 'screens/kelola_menu_screen.dart';
 import 'screens/kelola_stok_screen.dart';
@@ -92,6 +93,18 @@ class _KasirFnbAppState extends State<KasirFnbApp> {
   /// Keadaan awal sebelum data termuat = terang, sama dengan
   /// bawaan pemasangan pertama di AppSettings.
   String _modeTema = 'terang';
+
+  /// Warna tema kustom per komponen (v0.51.0) dari pengaturan
+  /// perangkat ini. Kosong = warna bawaan persis.
+  Map<String, Map<String, int>> _warnaTema = {'terang': {}, 'gelap': {}};
+
+  /// Dipanggil HomeShell: sesudah data dimuat dan tiap warna
+  /// komponen diganti di halaman Warna Tema. setState di akar
+  /// membangun ulang MaterialApp dengan ThemeData baru —
+  /// seluruh aplikasi berubah saat itu juga, tanpa restart.
+  void _warnaBerubah(Map<String, Map<String, int>> peta) {
+    setState(() => _warnaTema = peta);
+  }
 
   /// Kunci RepaintBoundary akar tampilan — sumber tangkapan gambar
   /// tema lama untuk animasi iris.
@@ -175,6 +188,7 @@ class _KasirFnbAppState extends State<KasirFnbApp> {
     final platform = MediaQuery.platformBrightnessOf(context);
     final gelap = _gelapEfektif(_modeTema, platform);
     AppColors.gelap = gelap;
+    AppColors.terapkanOverride(_warnaTema);
     SystemChrome.setSystemUIOverlayStyle(
       SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
@@ -204,6 +218,7 @@ class _KasirFnbAppState extends State<KasirFnbApp> {
             key: _akarKey,
             child: HomeShell(
               onModeTema: (mode, animasi) => _temaBerubah(mode, animasi: animasi, platform: platform),
+              onWarnaTema: _warnaBerubah,
             ),
           ),
           if (_gambarTemaLama != null)
@@ -239,11 +254,12 @@ const _navItems = <_NavItem>[
 ];
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.onModeTema});
+  const HomeShell({super.key, required this.onModeTema, required this.onWarnaTema});
 
   /// Lapor perubahan pilihan tema ke KasirFnbApp (yang memegang
   /// MaterialApp): (mode, pakaiAnimasiIris).
   final void Function(String mode, bool animasi) onModeTema;
+  final void Function(Map<String, Map<String, int>> peta) onWarnaTema;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -529,6 +545,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       _penandaSinkron.value++;
     }
     widget.onModeTema(_settings.modeTema, false);
+    widget.onWarnaTema(_settings.warnaTema);
     _aturTimerSinkron();
     _periksaStokNotifikasi();
     _cekUpdateOtomatis();
@@ -1590,6 +1607,21 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// terpasang, minta PIN pemilik dulu (gerbang yang sama
   /// dengan gerbang kasir) — daftar kasir + PIN-nya urusan
   /// pemilik, bukan kasir yang sedang bertugas.
+  void _openWarnaTema() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => WarnaTemaScreen(
+          warnaTema: _settings.warnaTema,
+          gelapEfektif: AppColors.gelap,
+          onChanged: (peta) {
+            _settingChanged(() => _settings.warnaTema = peta);
+            widget.onWarnaTema(peta);
+          },
+        ),
+      ),
+    );
+  }
+
   void _openKelolaKasir() {
     void buka() => Navigator.of(context).push(
           MaterialPageRoute(
@@ -3000,6 +3032,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           _settingChanged(() => _settings.modeTema = v);
           widget.onModeTema(v, true);
         },
+        namaTemaWarna: namaPresetWarnaTema(_settings.warnaTema),
+        onOpenWarnaTema: _openWarnaTema,
         onCekUpdate: _cekUpdateManual,
         statusSesiKasir: _sesiTerbuka == null ? 'Belum dibuka' : 'Buka sejak ${SesiKasirScreen.teksTglSingkat(_sesiTerbuka!.dibukaPada)} ${SesiKasirScreen.teksJam(_sesiTerbuka!.dibukaPada)}',
         onOpenSesiKasir: _openSesiKasir,
@@ -3477,7 +3511,7 @@ class _SideBar extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
             child: Row(
               children: [
-                const Icon(Ikon.circle, size: 8, color: AppColors.accent),
+                Icon(Ikon.circle, size: 8, color: AppColors.accent),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text('Cabang aktif: $branchName', maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.caption.copyWith(color: AppColors.muted)),

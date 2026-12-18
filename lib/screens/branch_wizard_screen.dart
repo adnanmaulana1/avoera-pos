@@ -91,7 +91,7 @@ class _BranchWizardScreenState extends State<BranchWizardScreen> {
           height: 56,
           alignment: Alignment.center,
           decoration: BoxDecoration(color: AppColors.accentSoft, borderRadius: BorderRadius.circular(AppRadius.md)),
-          child: const Icon(Ikon.add_business_outlined, color: AppColors.accentDark, size: 28),
+          child: Icon(Ikon.add_business_outlined, color: AppColors.accentDark, size: 28),
         ),
         const SizedBox(height: AppSpacing.lg),
         Text('Cabang Baru', style: AppText.pageTitle),

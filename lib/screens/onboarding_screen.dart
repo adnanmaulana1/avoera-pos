@@ -441,7 +441,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> with SingleTickerProvid
       enabledBorder: garis,
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.accent, width: 1.4),
+        borderSide: BorderSide(color: AppColors.accent, width: 1.4),
       ),
       counterStyle: TextStyle(color: AppColors.muted, fontSize: 11),
     );
@@ -755,7 +755,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> with SingleTickerProvid
                     ),
                     child: Row(
                       children: [
-                        const Icon(Ikon.error_outline, size: 18, color: AppColors.danger),
+                        Icon(Ikon.error_outline, size: 18, color: AppColors.danger),
                         const SizedBox(width: AppSpacing.sm),
                         Expanded(child: Text(_error!, style: AppText.small.copyWith(color: AppColors.danger, fontWeight: FontWeight.w600))),
                       ],
@@ -873,7 +873,7 @@ class _SetupCelebrationState extends State<SetupCelebration> with SingleTickerPr
                   width: d,
                   height: d,
                   child: Container(
-                    decoration: const BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
+                    decoration: BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
                   ),
                 ),
                 Opacity(

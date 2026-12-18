@@ -44,6 +44,8 @@ class PengaturanScreen extends StatelessWidget {
     required this.onOpenSyncStatus,
     required this.modeTema,
     required this.onModeTemaChanged,
+    this.namaTemaWarna = 'Bawaan',
+    this.onOpenWarnaTema,
     this.onCekUpdate,
     this.statusSesiKasir = 'Belum dibuka',
     this.onOpenSesiKasir,
@@ -114,6 +116,12 @@ class PengaturanScreen extends StatelessWidget {
   /// Pilihan tema tampilan: 'terang' | 'gelap' | 'sistem'.
   final String modeTema;
   final ValueChanged<String> onModeTemaChanged;
+
+  /// Warna tema per komponen (v0.51.0): nama preset aktif
+  /// ('Bawaan', 'Kopi', ..., 'Kustom') + pintu halamannya.
+  /// Null = baris tidak tampil (konstruksi lama/tes).
+  final String namaTemaWarna;
+  final VoidCallback? onOpenWarnaTema;
 
   /// Cek pembaruan aplikasi ke server (baris "Pembaruan
   /// Aplikasi" di bagian Tentang). Null = baris tidak tampil.
@@ -199,7 +207,7 @@ class PengaturanScreen extends StatelessWidget {
             child: Material(
               type: MaterialType.transparency,
               child: ListTile(
-                leading: const Icon(Ikon.storefront_outlined, color: AppColors.accentDark),
+                leading: Icon(Ikon.storefront_outlined, color: AppColors.accentDark),
                 title: Text('Daftar Cabang', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
                 subtitle: Text(
                   '${branches.length} cabang · aktif: ${branches.where((b) => b.id == activeBranchId).map((b) => b.name).firstOrNull ?? '-'} · tarik data semua cabang',
@@ -219,13 +227,13 @@ class PengaturanScreen extends StatelessWidget {
             children: [
               for (final b in branches)
                 ListTile(
-                  leading: const Icon(Ikon.storefront_outlined, color: AppColors.accentDark),
+                  leading: Icon(Ikon.storefront_outlined, color: AppColors.accentDark),
                   title: Text(b.name, style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
                   subtitle: Text(b.id == activeBranchId ? 'Cabang aktif — penjualan tercatat di sini' : 'Ketuk untuk pindah ke cabang ini', style: AppText.small.copyWith(color: AppColors.muted)),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (b.id == activeBranchId) const StatusChip(label: 'Aktif', color: AppColors.accent),
+                      if (b.id == activeBranchId) StatusChip(label: 'Aktif', color: AppColors.accent),
                       if (onEditBranch != null)
                         IconButton(
                           tooltip: 'Ubah cabang',
@@ -425,7 +433,7 @@ class PengaturanScreen extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Icon(Ikon.brightness_6_outlined, color: AppColors.accentDark, size: 22),
+                  Icon(Ikon.brightness_6_outlined, color: AppColors.accentDark, size: 22),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: Text('Mode Terang / Gelap', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
@@ -450,6 +458,16 @@ class PengaturanScreen extends StatelessWidget {
                 'Ikuti Sistem = ikut pengaturan gelap/terang HP. Ganti mode membuka seperti iris dari tombol yang diketuk.',
                 style: AppText.caption.copyWith(color: AppColors.muted),
               ),
+              if (onOpenWarnaTema != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                const Divider(height: 1),
+                _SettingRow(
+                  icon: Ikon.palette_outlined,
+                  label: 'Warna Tema',
+                  value: namaTemaWarna,
+                  onTap: onOpenWarnaTema!,
+                ),
+              ],
             ],
           ),
         ),

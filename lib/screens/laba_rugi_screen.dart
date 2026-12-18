@@ -209,7 +209,7 @@ class _LabaRugiScreenState extends State<LabaRugiScreen> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Ikon.info_outline, size: 18, color: AppColors.warning),
+                  Icon(Ikon.info_outline, size: 18, color: AppColors.warning),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(

@@ -7,29 +7,260 @@ import 'package:flutter/material.dart';
 // atau komponen bersama di widgets.dart.
 // ============================================================
 
+/// Satu komponen warna yang bisa diatur pemilik di halaman
+/// Warna Tema (v0.51.0). [kunci] = nama field AppColors-nya.
+class KomponenWarnaTema {
+  const KomponenWarnaTema(this.kunci, this.label, this.keterangan);
+  final String kunci;
+  final String label;
+  final String keterangan;
+}
+
+/// Komponen yang bisa diatur, urutan tampil di halaman Warna Tema.
+const komponenWarnaTema = <KomponenWarnaTema>[
+  KomponenWarnaTema('accent', 'Warna Utama', 'Tombol utama, chip terpilih, penanda aktif'),
+  KomponenWarnaTema('bg', 'Latar Belakang', 'Latar semua halaman'),
+  KomponenWarnaTema('card', 'Kartu', 'Permukaan kartu dan lembar'),
+  KomponenWarnaTema('ink', 'Teks', 'Tulisan utama'),
+  KomponenWarnaTema('muted', 'Teks Redup', 'Tulisan pendukung dan keterangan'),
+  KomponenWarnaTema('border', 'Garis', 'Garis tepi kartu dan pemisah'),
+  KomponenWarnaTema('accentSoft', 'Aksen Lembut', 'Latar keadaan terpilih dan sorotan halus'),
+  KomponenWarnaTema('warning', 'Peringatan', 'Tanda hati-hati dan stok menipis'),
+  KomponenWarnaTema('danger', 'Bahaya', 'Hapus, batal, dan kesalahan'),
+];
+
+/// Warna bawaan persis sebelum v0.51.0 — tanpa override apa pun
+/// tampilan WAJIB sama piksel dengan versi lama (kafe pilot
+/// tidak boleh melihat perubahan sesudah update).
+const _bawaanTerang = <String, int>{
+  'accent': 0xFF059669,
+  'bg': 0xFFF7F7F5,
+  'card': 0xFFFFFFFF,
+  'ink': 0xFF111827,
+  'muted': 0xFF6B7280,
+  'border': 0xFFE5E7EB,
+  'accentSoft': 0xFFECFDF5,
+  'warning': 0xFFD97706,
+  'danger': 0xFFDC2626,
+};
+const _bawaanGelap = <String, int>{
+  'accent': 0xFF059669,
+  'bg': 0xFF121614,
+  'card': 0xFF1C211E,
+  'ink': 0xFFF3F5F4,
+  'muted': 0xFF9BA6A0,
+  'border': 0xFF2D3531,
+  'accentSoft': 0xFF0C2B21,
+  'warning': 0xFFD97706,
+  'danger': 0xFFDC2626,
+};
+
+/// Warna efektif satu komponen untuk mode tertentu. [override]
+/// bawaan = override yang sedang terpasang di [AppColors];
+/// halaman Warna Tema mengoper petanya sendiri supaya pratinjau
+/// mode yang sedang diedit benar walau aplikasi di mode lain.
+Color warnaKomponenTema(String kunci, {required bool gelap, Map<String, Map<String, int>>? override}) {
+  final ov = (override ?? AppColors.overrideSemua)[gelap ? 'gelap' : 'terang']?[kunci];
+  if (ov != null) return Color(ov);
+  return Color((gelap ? _bawaanGelap : _bawaanTerang)[kunci]!);
+}
+
+/// Tema siap pakai: pasangan set terang + gelap sekaligus.
+/// Satu aksen hemat di dasar netral, tanpa gradasi — terasa
+/// seperti tema aplikasi kasir beneran, bukan pelangi.
+class PresetWarnaTema {
+  const PresetWarnaTema(this.nama, this.terang, this.gelap);
+  final String nama;
+  final Map<String, int> terang;
+  final Map<String, int> gelap;
+
+  /// Salinan peta siap simpan (preset const tidak boleh ikut
+  /// termutasi saat pemilik mengedit komponen sesudahnya).
+  Map<String, Map<String, int>> get peta => {'terang': Map.of(terang), 'gelap': Map.of(gelap)};
+}
+
+const presetWarnaTema = <PresetWarnaTema>[
+  // Bawaan = tanpa override sama sekali, persis warna lama.
+  PresetWarnaTema('Bawaan', {}, {}),
+  PresetWarnaTema(
+    'Alpukat',
+    {
+      'accent': 0xFF1E3A2A, 'bg': 0xFFF7F5EC, 'card': 0xFFFFFFFF, 'ink': 0xFF1C2B22,
+      'muted': 0xFF6B7A6E, 'border': 0xFFE3E0D2, 'accentSoft': 0xFFFBF0C8,
+      'warning': 0xFFB45309, 'danger': 0xFFDC2626,
+    },
+    {
+      'accent': 0xFF3E7C4F, 'bg': 0xFF101A13, 'card': 0xFF1A261D, 'ink': 0xFFEDF3EC,
+      'muted': 0xFF9DB3A2, 'border': 0xFF2C3E30, 'accentSoft': 0xFF2A3520,
+      'warning': 0xFFD97706, 'danger': 0xFFDC2626,
+    },
+  ),
+  PresetWarnaTema(
+    'Kopi',
+    {
+      'accent': 0xFF7C4A2D, 'bg': 0xFFF7F2EA, 'card': 0xFFFFFDF9, 'ink': 0xFF2B1D12,
+      'muted': 0xFF8A7461, 'border': 0xFFE8DCCB, 'accentSoft': 0xFFF3E7D7,
+      'warning': 0xFFB45309, 'danger': 0xFFB91C1C,
+    },
+    {
+      'accent': 0xFFA9713F, 'bg': 0xFF16100B, 'card': 0xFF221910, 'ink': 0xFFF3E9DC,
+      'muted': 0xFFB49B84, 'border': 0xFF3A2A1B, 'accentSoft': 0xFF33241A,
+      'warning': 0xFFD97706, 'danger': 0xFFDC2626,
+    },
+  ),
+  PresetWarnaTema(
+    'Laut',
+    {
+      'accent': 0xFF0369A1, 'bg': 0xFFF4F8FA, 'card': 0xFFFFFFFF, 'ink': 0xFF0F2233,
+      'muted': 0xFF64798A, 'border': 0xFFDCE7EE, 'accentSoft': 0xFFE0F2FE,
+      'warning': 0xFFD97706, 'danger': 0xFFDC2626,
+    },
+    {
+      'accent': 0xFF2E7FB8, 'bg': 0xFF0B141C, 'card': 0xFF12202C, 'ink': 0xFFEAF2F8,
+      'muted': 0xFF93A9BA, 'border': 0xFF22384A, 'accentSoft': 0xFF12303F,
+      'warning': 0xFFD97706, 'danger': 0xFFDC2626,
+    },
+  ),
+  PresetWarnaTema(
+    'Bara',
+    {
+      'accent': 0xFFB3402A, 'bg': 0xFFFAF5F1, 'card': 0xFFFFFFFF, 'ink': 0xFF2A1710,
+      'muted': 0xFF8A6F63, 'border': 0xFFEDDDD3, 'accentSoft': 0xFFFBE9E2,
+      'warning': 0xFFB45309, 'danger': 0xFF991B1B,
+    },
+    {
+      'accent': 0xFFC85A3E, 'bg': 0xFF180E0B, 'card': 0xFF251611, 'ink': 0xFFF7ECE6,
+      'muted': 0xFFB99A8D, 'border': 0xFF3D251C, 'accentSoft': 0xFF3A1F16,
+      'warning': 0xFFD97706, 'danger': 0xFFDC2626,
+    },
+  ),
+  PresetWarnaTema(
+    'Netral',
+    {
+      'accent': 0xFF374151, 'bg': 0xFFF7F7F7, 'card': 0xFFFFFFFF, 'ink': 0xFF111111,
+      'muted': 0xFF6B7280, 'border': 0xFFE5E5E5, 'accentSoft': 0xFFF0F0F0,
+      'warning': 0xFFD97706, 'danger': 0xFFDC2626,
+    },
+    {
+      'accent': 0xFF6B7280, 'bg': 0xFF121212, 'card': 0xFF1E1E1E, 'ink': 0xFFF5F5F5,
+      'muted': 0xFFA3A3A3, 'border': 0xFF2E2E2E, 'accentSoft': 0xFF262626,
+      'warning': 0xFFD97706, 'danger': 0xFFDC2626,
+    },
+  ),
+];
+
+bool _petaWarnaSama(Map<String, int> a, Map<String, int> b) =>
+    a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
+
+/// Nama preset yang persis cocok dengan peta ini; 'Kustom'
+/// bila pemilik sudah mengedit komponen sendiri.
+String namaPresetWarnaTema(Map<String, Map<String, int>> peta) {
+  for (final p in presetWarnaTema) {
+    if (_petaWarnaSama(p.terang, peta['terang'] ?? const {}) && _petaWarnaSama(p.gelap, peta['gelap'] ?? const {})) {
+      return p.nama;
+    }
+  }
+  return 'Kustom';
+}
+
+/// Penanda sidik warna tema di ThemeData (v0.51.0): ThemeData
+/// berubah identitas tiap override berubah — termasuk komponen
+/// yang tidak masuk ThemeData (mis. warning) — sehingga semua
+/// widget yang membaca Theme.of dibangun ulang saat warna
+/// diganti, tanpa restart. Widget const yang membaca AppColors
+/// statis tetap wajib membaca Theme.of (pelajaran lama).
+class PenandaWarnaTema extends ThemeExtension<PenandaWarnaTema> {
+  const PenandaWarnaTema(this.sidik);
+  final int sidik;
+
+  static int sidikDari(Map<String, Map<String, int>> peta) {
+    final bagian = <Object?>[];
+    for (final mode in const ['terang', 'gelap']) {
+      final m = peta[mode] ?? const <String, int>{};
+      final kunci = m.keys.toList()..sort();
+      for (final k in kunci) {
+        bagian.addAll([mode, k, m[k]]);
+      }
+    }
+    return Object.hashAll(bagian);
+  }
+
+  @override
+  PenandaWarnaTema copyWith({int? sidik}) => PenandaWarnaTema(sidik ?? this.sidik);
+
+  @override
+  PenandaWarnaTema lerp(PenandaWarnaTema? other, double t) => t < 0.5 ? this : (other ?? this);
+
+  @override
+  bool operator ==(Object other) => other is PenandaWarnaTema && other.sidik == sidik;
+
+  @override
+  int get hashCode => sidik.hashCode;
+}
+
 class AppColors {
   /// Mode gelap aktif? Diatur KasirFnbApp dari pilihan tema
   /// (Terang / Gelap / Ikuti Sistem). Warna permukaan & teks di
   /// bawah membaca nilai ini; warna aksen tetap sama di dua mode.
   static bool gelap = false;
 
-  static const accent = Color(0xFF059669); // emerald, satu aksen hemat
-  static const accentDark = Color(0xFF047857);
-  static const warning = Color(0xFFD97706);
-  static const danger = Color(0xFFDC2626);
-  static const chartBarActive = accent; // batang grafik hari sorotan
+  /// Override warna per komponen dari halaman Warna Tema
+  /// (v0.51.0), terpisah per mode: kunci komponen → nilai ARGB.
+  /// Kosong = warna bawaan lama persis. Dipasang KasirFnbApp
+  /// dari pengaturan perangkat ini (tidak ikut sinkron).
+  static Map<String, int> overrideTerang = {};
+  static Map<String, int> overrideGelap = {};
 
-  static Color get accentSoft => gelap ? const Color(0xFF0C2B21) : const Color(0xFFECFDF5); // latar keadaan terpilih
-  static Color get ink => gelap ? const Color(0xFFF3F5F4) : const Color(0xFF111827);
-  static Color get muted => gelap ? const Color(0xFF9BA6A0) : const Color(0xFF6B7280);
-  static Color get bg => gelap ? const Color(0xFF121614) : const Color(0xFFF7F7F5);
-  static Color get card => gelap ? const Color(0xFF1C211E) : Colors.white;
-  static Color get border => gelap ? const Color(0xFF2D3531) : const Color(0xFFE5E7EB);
-  static Color get warningSoft => gelap ? const Color(0xFF2E230B) : const Color(0xFFFFFBEB);
-  static Color get warningBorder => gelap ? const Color(0xFF6B5518) : const Color(0xFFFDE68A);
-  static Color get track => gelap ? const Color(0xFF242B27) : const Color(0xFFF3F4F6); // rel bar stok
-  static Color get fieldFill => gelap ? const Color(0xFF242B27) : const Color(0xFFEDF1EE); // isi kolom isian (lembut, tanpa garis)
-  static Color get chartBar => gelap ? const Color(0xFF134E3A) : const Color(0xFFA7F3D0); // batang grafik tidak aktif
+  static Map<String, Map<String, int>> get overrideSemua => {'terang': overrideTerang, 'gelap': overrideGelap};
+
+  static void terapkanOverride(Map<String, Map<String, int>> peta) {
+    overrideTerang = Map.of(peta['terang'] ?? const {});
+    overrideGelap = Map.of(peta['gelap'] ?? const {});
+  }
+
+  static bool _diatur(String kunci) => (gelap ? overrideGelap : overrideTerang).containsKey(kunci);
+  static Color _komponen(String kunci) => warnaKomponenTema(kunci, gelap: gelap);
+
+  static Color get accent => _komponen('accent'); // satu aksen hemat
+  static Color get warning => _komponen('warning');
+  static Color get danger => _komponen('danger');
+  static Color get accentSoft => _komponen('accentSoft'); // latar keadaan terpilih
+  static Color get ink => _komponen('ink');
+  static Color get muted => _komponen('muted');
+  static Color get bg => _komponen('bg');
+  static Color get card => _komponen('card');
+  static Color get border => _komponen('border');
+
+  // Varian turunan: tanpa override warna dasarnya, nilai lama
+  // persis; bila dasarnya diatur pemilik, diturunkan dari warna
+  // baru supaya tetap menyatu.
+  static Color get accentDark {
+    if (!_diatur('accent')) return const Color(0xFF047857);
+    final hsl = HSLColor.fromColor(accent);
+    return hsl.withLightness((hsl.lightness * 0.8).clamp(0.0, 1.0)).toColor();
+  }
+
+  static Color get chartBarActive => accent; // batang grafik hari sorotan
+
+  static Color get warningSoft => (_diatur('warning') || _diatur('card'))
+      ? Color.alphaBlend(warning.withValues(alpha: gelap ? 0.18 : 0.10), card)
+      : (gelap ? const Color(0xFF2E230B) : const Color(0xFFFFFBEB));
+
+  static Color get warningBorder => (_diatur('warning') || _diatur('card'))
+      ? Color.alphaBlend(warning.withValues(alpha: gelap ? 0.55 : 0.40), card)
+      : (gelap ? const Color(0xFF6B5518) : const Color(0xFFFDE68A));
+
+  static Color get track => (_diatur('border') || _diatur('card')) // rel bar stok
+      ? Color.alphaBlend(border.withValues(alpha: 0.55), card)
+      : (gelap ? const Color(0xFF242B27) : const Color(0xFFF3F4F6));
+
+  static Color get fieldFill => (_diatur('border') || _diatur('card')) // isi kolom isian
+      ? Color.alphaBlend(border.withValues(alpha: 0.35), card)
+      : (gelap ? const Color(0xFF242B27) : const Color(0xFFEDF1EE));
+
+  static Color get chartBar => (_diatur('accent') || _diatur('card')) // batang grafik tidak aktif
+      ? Color.alphaBlend(accent.withValues(alpha: gelap ? 0.38 : 0.32), card)
+      : (gelap ? const Color(0xFF134E3A) : const Color(0xFFA7F3D0));
 }
 
 /// Skala jarak — kelipatan 4. Lihat DESIGN.md.
@@ -78,7 +309,7 @@ class AppText {
 /// Semua elemen lain duduk rata (antislop-ui R-12: bayangan adalah
 /// penanda tingkat kepentingan, bukan dekorasi merata).
 class AppShadows {
-  static final heroCard = <BoxShadow>[
+  static List<BoxShadow> get heroCard => <BoxShadow>[
     BoxShadow(color: AppColors.accentDark.withValues(alpha: 0.35), blurRadius: 24, offset: const Offset(0, 10)),
   ];
 }
@@ -98,6 +329,7 @@ ThemeData buildTheme() {
     // tampilan teks konsisten di semua merek HP/tablet — font bawaan
     // tiap merek berbeda dan bikin desain bergeser.
     fontFamily: 'Roboto',
+    extensions: [PenandaWarnaTema(PenandaWarnaTema.sidikDari(AppColors.overrideSemua))],
   );
 
   final chipBorder = BorderSide(color: AppColors.border);
@@ -250,15 +482,15 @@ ThemeData buildTheme() {
       enabledBorder: inputBorder,
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.md),
-        borderSide: const BorderSide(color: AppColors.accent, width: 1.5),
+        borderSide: BorderSide(color: AppColors.accent, width: 1.5),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.md),
-        borderSide: const BorderSide(color: AppColors.danger),
+        borderSide: BorderSide(color: AppColors.danger),
       ),
       focusedErrorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.md),
-        borderSide: const BorderSide(color: AppColors.danger, width: 1.5),
+        borderSide: BorderSide(color: AppColors.danger, width: 1.5),
       ),
     ),
   );
@@ -322,6 +554,7 @@ class StatusChip extends StatelessWidget {
   final Color color;
   @override
   Widget build(BuildContext context) {
+    Theme.of(context); // daftar ulang saat warna tema berubah
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: AppSpacing.xs),
       decoration: BoxDecoration(

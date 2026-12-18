@@ -4,13 +4,13 @@ import 'package:avoera_pos/ikon.dart';
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.50.1';
+const appVersion = '0.51.0';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 97;
+const appBuild = 98;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -39,11 +39,13 @@ class AppSettings {
     // Bawaan pemasangan pertama = TERANG (permintaan Adnan
     // 2026-11-14). Pilihan yang sudah tersimpan tidak ditimpa.
     this.modeTema = 'terang',
+    Map<String, Map<String, int>>? warnaTema,
     List<String>? menuCategories,
     List<String>? cabangTerhapus,
   })  : branches = branches ?? [Branch(id: 'c1', name: 'Cabang Utama')],
         menuCategories = menuCategories ?? [],
-        cabangTerhapus = cabangTerhapus ?? [];
+        cabangTerhapus = cabangTerhapus ?? [],
+        warnaTema = warnaTema ?? {'terang': {}, 'gelap': {}};
   String businessName;
   String businessAddress;
   String businessPhone;
@@ -91,6 +93,12 @@ class AppSettings {
 
   /// Pilihan tema tampilan: 'terang' | 'gelap' | 'sistem'.
   String modeTema;
+
+  /// Warna tema kustom per komponen (v0.51.0): peta mode
+  /// ('terang'/'gelap') → kunci komponen → nilai ARGB.
+  /// Kosong = warna bawaan. Khusus perangkat ini, sama
+  /// seperti modeTema — dibuang dari payload sinkron.
+  Map<String, Map<String, int>> warnaTema;
 
   /// Saklar Cloud Sync (permintaan Adnan 2026-11-15): mati =
   /// aplikasi murni lokal, tidak ada sinkron otomatis maupun
@@ -141,6 +149,7 @@ class AppSettings {
         'lastSyncLabel': lastSyncLabel,
         'backendBawaanDitanam': backendBawaanDitanam,
         'modeTema': modeTema,
+        'warnaTema': warnaTema,
         'cloudSyncEnabled': cloudSyncEnabled,
         'businessPhotoPath': businessPhotoPath,
         'menuCategories': menuCategories,
@@ -171,6 +180,8 @@ class AppSettings {
         // Data lama tanpa kunci ini → terang (bawaan baru);
         // nilai yang tersimpan ('terang'/'gelap'/'sistem') utuh.
         modeTema: j['modeTema'] as String? ?? 'terang',
+        // Data lama tanpa kunci ini → kosong (warna bawaan).
+        warnaTema: _bacaWarnaTema(j['warnaTema']),
         // Data lama belum punya kunci ini → sinkron awan menyala.
         cloudSyncEnabled: j['cloudSyncEnabled'] as bool? ?? true,
         businessPhotoPath: j['businessPhotoPath'] as String?,
@@ -193,6 +204,22 @@ class AppSettings {
   }
   return s;
   }
+}
+
+/// Baca peta warna tema dari JSON secara defensif: bentuk
+/// apa pun yang tidak dikenal diabaikan, hasil selalu dua
+/// mode dengan nilai ARGB int.
+Map<String, Map<String, int>> _bacaWarnaTema(Object? mentah) {
+  final hasil = <String, Map<String, int>>{'terang': {}, 'gelap': {}};
+  if (mentah is! Map) return hasil;
+  for (final mode in const ['terang', 'gelap']) {
+    final m = mentah[mode];
+    if (m is! Map) continue;
+    m.forEach((k, v) {
+      if (k is String && v is num) hasil[mode]![k] = v.toInt();
+    });
+  }
+  return hasil;
 }
 
 String rupiah(int value) {

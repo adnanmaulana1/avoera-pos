@@ -436,7 +436,7 @@ class _BukaKasirScreenState extends State<BukaKasirScreen> {
                         child: Container(
                           width: 56,
                           height: 56,
-                          decoration: const BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
+                          decoration: BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
                           child: const Icon(Ikon.schedule_outlined, color: Colors.white, size: 30),
                         ),
                       ),
@@ -454,7 +454,7 @@ class _BukaKasirScreenState extends State<BukaKasirScreen> {
                       decoration: BoxDecoration(color: AppColors.track, borderRadius: BorderRadius.circular(AppRadius.md)),
                       child: Row(
                         children: [
-                          const Icon(Ikon.person_outline, size: 20, color: AppColors.accentDark),
+                          Icon(Ikon.person_outline, size: 20, color: AppColors.accentDark),
                           const SizedBox(width: AppSpacing.md),
                           Expanded(
                             child: Text(widget.namaTerkunci!, style: AppText.body.copyWith(fontWeight: FontWeight.w700, color: AppColors.ink)),
@@ -742,7 +742,7 @@ Future<void> showKasirDitutupSheet(
                 child: Container(
                   width: 56,
                   height: 56,
-                  decoration: const BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
+                  decoration: BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
                   child: const Icon(Ikon.check, color: Colors.white, size: 30),
                 ),
               ),

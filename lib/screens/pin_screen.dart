@@ -359,7 +359,7 @@ class _PinSettingsScreenState extends State<PinSettingsScreen> {
                     width: 44,
                     height: 44,
                     decoration: BoxDecoration(color: AppColors.accentSoft, borderRadius: BorderRadius.circular(AppRadius.sm)),
-                    child: const Icon(Ikon.pin_outlined, color: AppColors.accentDark, size: 22),
+                    child: Icon(Ikon.pin_outlined, color: AppColors.accentDark, size: 22),
                   ),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(

@@ -82,6 +82,7 @@ class AppCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context); // daftar ulang saat warna tema berubah (AppCard bisa const)
     final isi = Container(
       margin: margin,
       decoration: cardDecoration(color: color, borderColor: borderColor, shadowAlpha: shadowAlpha),

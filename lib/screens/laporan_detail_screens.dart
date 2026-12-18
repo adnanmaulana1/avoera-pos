@@ -71,7 +71,7 @@ class LaporanBulananScreen extends StatelessWidget {
               margin: const EdgeInsets.only(bottom: AppSpacing.lg),
               child: Row(
                 children: [
-                  const Icon(Ikon.emoji_events_outlined, color: AppColors.accentDark),
+                  Icon(Ikon.emoji_events_outlined, color: AppColors.accentDark),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: Text(
