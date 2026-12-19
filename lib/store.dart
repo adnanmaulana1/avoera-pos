@@ -160,6 +160,24 @@ class LocalStore {
     }
   }
 
+  /// Penjaga batas coba pintu Superadmin (v0.56.0):
+  /// keadaan kunci disimpan per perangkat, tidak ikut
+  /// sinkron, dan bertahan sesudah aplikasi ditutup.
+  static const _kPenjagaSuperadmin = 'avoera.penjagasuperadmin.v1';
+
+  static Future<PenjagaSuperadmin> loadPenjagaSuperadmin() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kPenjagaSuperadmin);
+      if (raw == null) return PenjagaSuperadmin();
+      return PenjagaSuperadmin.fromJson((jsonDecode(raw) as Map).cast<String, dynamic>());
+    } catch (_) {
+      return PenjagaSuperadmin();
+    }
+  }
+
+  static Future<void> savePenjagaSuperadmin(PenjagaSuperadmin p) => _save(_kPenjagaSuperadmin, p.toJson());
+
   /// Meta sinkron untuk halaman Status Sinkronisasi: jumlah
   /// perubahan yang menunggu per tabel + laporan sinkron terakhir.
   static Future<Map<String, dynamic>> loadSyncMeta() async {

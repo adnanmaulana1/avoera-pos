@@ -1,16 +1,19 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:avoera_pos/ikon.dart';
 
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.55.0';
+const appVersion = '0.56.0';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 102;
+const appBuild = 103;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -1447,23 +1450,34 @@ HasilPengunjung hitungPengunjung({
 class AkunKasir {
   AkunKasir({String? id, required this.nama, required this.pinHash, String peran = peranKasir})
       : id = id ?? 'k${DateTime.now().microsecondsSinceEpoch}',
-        peran = peran == peranOwner ? peranOwner : peranKasir;
+        peran = peran == peranOwner || peran == peranSuperadmin ? peran : peranKasir;
 
   /// Nilai peran (v0.52.0): Owner memegang semua halaman &
   /// pengaturan; Kasir fokus jualan, buka/tutup kasir, dapur.
+  /// Superadmin (v0.56.0) di atas Owner — BUKAN akun di
+  /// daftar kasir, hanya akun sintetis jalan darurat yang
+  /// dibuat shell sesudah PIN tersembunyinya terbukti;
+  /// tidak pernah tersimpan di daftar / ikut sinkron.
   static const peranOwner = 'owner';
   static const peranKasir = 'kasir';
+  static const peranSuperadmin = 'superadmin';
 
   final String id;
   String nama;
   String pinHash;
 
-  /// 'owner' atau 'kasir' (v0.52.0). Akun lama sebelum versi
-  /// ini tidak punya field peran di JSON → terbaca 'kasir'.
+  /// 'owner', 'kasir' (v0.52.0), atau 'superadmin'
+  /// (v0.56.0, sintetis saja). Akun lama sebelum v0.52.0
+  /// tidak punya field peran di JSON → terbaca 'kasir'.
   String peran;
 
-  bool get isOwner => peran == peranOwner;
-  String get labelPeran => isOwner ? 'Owner' : 'Kasir';
+  bool get isSuperadmin => peran == peranSuperadmin;
+
+  /// Hak Owner ke atas: Superadmin memegang semua hak
+  /// Owner, jadi semua gerbang halaman/aksi Owner cukup
+  /// memeriksa ini.
+  bool get isOwner => peran == peranOwner || isSuperadmin;
+  String get labelPeran => isSuperadmin ? 'Superadmin' : (isOwner ? 'Owner' : 'Kasir');
 
   Map<String, dynamic> toJson() => {'id': id, 'nama': nama, 'pinHash': pinHash, 'peran': peran};
 
@@ -1482,7 +1496,11 @@ bool adaOwnerAkun(List<AkunKasir> daftar) => daftar.any((k) => k.isOwner);
 /// boleh (v0.52.0). Dua pagar: Owner terakhir tidak bisa
 /// dihapus (aplikasi tidak boleh terkunci tanpa Owner), dan
 /// akun yang sedang login tidak bisa menghapus dirinya.
-String? alasanTolakHapusAkun(List<AkunKasir> daftar, AkunKasir target, {String? loginId}) {
+String? alasanTolakHapusAkun(List<AkunKasir> daftar, AkunKasir target, {String? loginId, bool olehSuperadmin = false}) {
+  // Superadmin (v0.56.0) menembus pagar ini: itu gunanya
+  // pintu darurat, dan Superadmin bukan akun di daftar
+  // sehingga tidak ada "menghapus diri sendiri".
+  if (olehSuperadmin) return null;
   if (loginId != null && target.id == loginId) {
     return 'Akun yang sedang login tidak bisa menghapus dirinya sendiri. Ganti Kasir dulu, lalu hapus dari akun Owner lain.';
   }
@@ -1496,7 +1514,8 @@ String? alasanTolakHapusAkun(List<AkunKasir> daftar, AkunKasir target, {String? 
 /// [peranBaru], atau null bila boleh (v0.52.0). Menurunkan
 /// Owner terakhir jadi Kasir ditolak, begitu juga akun yang
 /// sedang login menurunkan dirinya sendiri.
-String? alasanTolakUbahPeran(List<AkunKasir> daftar, AkunKasir target, String peranBaru, {String? loginId}) {
+String? alasanTolakUbahPeran(List<AkunKasir> daftar, AkunKasir target, String peranBaru, {String? loginId, bool olehSuperadmin = false}) {
+  if (olehSuperadmin) return null;
   if (peranBaru == target.peran) return null;
   if (target.isOwner && peranBaru != AkunKasir.peranOwner) {
     if (loginId != null && target.id == loginId) {
@@ -1515,6 +1534,90 @@ String? alasanTolakUbahPeran(List<AkunKasir> daftar, AkunKasir target, String pe
 /// login (hashPin), bukan PIN mentah.
 bool pinOwnerCocok(List<AkunKasir> daftar, String pinHash) =>
     pinHash.isNotEmpty && daftar.any((k) => k.isOwner && k.pinHash == pinHash);
+
+// ---------- Superadmin tersembunyi (v0.56.0) ----------
+
+/// Id + nama akun sintetis Superadmin. Nama ini yang
+/// tercap di sesi, transaksi, dan catatan login perangkat
+/// — jejaknya jujur, tapi PIN-nya tidak pernah muncul di
+/// mana pun.
+const idSuperadmin = 'superadmin';
+const namaSuperadmin = 'Superadmin';
+
+/// Akun sintetis Superadmin: dibuat shell sesudah PIN
+/// tersembunyi terbukti di layar login. Tidak ada di
+/// daftar kasir, tidak tersimpan, tidak ikut sinkron —
+/// hanya hidup selama jalan aplikasi ini.
+AkunKasir akunSuperadmin() => AkunKasir(
+      id: idSuperadmin,
+      nama: namaSuperadmin,
+      pinHash: '',
+      peran: AkunKasir.peranSuperadmin,
+    );
+
+/// Hash PIN Superadmin (sha256 + garam tetap). PIN aslinya
+/// tidak pernah ditulis di kode, catatan, atau sinkron —
+/// hanya hash ini yang dibandingkan.
+const _hashPinSuperadmin = 'a4859ba78d28f10a07527bf5f2c0c9a13cacbffe049bdfe3e6bba106d0a42146';
+
+bool pinSuperadminCocok(String pin) =>
+    sha256.convert(utf8.encode('avoera-superadmin:$pin')).toString() == _hashPinSuperadmin;
+
+/// Penjaga batas coba pintu Superadmin (v0.56.0): 5 kali
+/// PIN salah berturut-turut mengunci pintu 5 menit di
+/// perangkat ini. Login akun biasa tidak terpengaruh.
+/// Keadaan disimpan lokal per perangkat (store.dart) supaya
+/// mengunci tidak bisa dilewati dengan menutup aplikasi.
+class PenjagaSuperadmin {
+  PenjagaSuperadmin({this.gagalBerturut = 0, this.terkunciSampai});
+
+  static const batasGagal = 5;
+  static const lamaKunci = Duration(minutes: 5);
+
+  int gagalBerturut;
+  DateTime? terkunciSampai;
+
+  bool terkunci(DateTime sekarang) => terkunciSampai != null && sekarang.isBefore(terkunciSampai!);
+
+  /// Sisa kunci dalam menit (dibulatkan ke atas, minimal 1)
+  /// untuk pesan ke pengguna.
+  int sisaMenitKunci(DateTime sekarang) {
+    final sampai = terkunciSampai;
+    if (sampai == null) return 0;
+    final sisa = sampai.difference(sekarang);
+    if (sisa.isNegative) return 0;
+    final menit = (sisa.inSeconds + 59) ~/ 60;
+    return menit < 1 ? 1 : menit;
+  }
+
+  /// Catat satu PIN salah; mencapai batas = kunci mulai.
+  /// Mengembalikan true bila percobaan ini yang mengunci.
+  bool catatSalah(DateTime sekarang) {
+    gagalBerturut++;
+    if (gagalBerturut >= batasGagal) {
+      terkunciSampai = sekarang.add(lamaKunci);
+      gagalBerturut = 0;
+      return true;
+    }
+    return false;
+  }
+
+  /// PIN benar: hitungan salah dibersihkan.
+  void catatBenar() {
+    gagalBerturut = 0;
+    terkunciSampai = null;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'gagalBerturut': gagalBerturut,
+        'terkunciSampai': terkunciSampai?.toIso8601String(),
+      };
+
+  factory PenjagaSuperadmin.fromJson(Map<String, dynamic> j) => PenjagaSuperadmin(
+        gagalBerturut: (j['gagalBerturut'] as num?)?.toInt() ?? 0,
+        terkunciSampai: DateTime.tryParse(j['terkunciSampai'] as String? ?? ''),
+      );
+}
 
 // ---------- Catatan login perangkat (SSO, v0.55.0) ----------
 

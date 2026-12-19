@@ -130,6 +130,11 @@ class _PerangkatLogScreenState extends State<PerangkatLogScreen> {
   Widget _barisAktif(CatatanLogin c) {
     final perangkatIni = c.deviceId == widget.deviceId;
     final sayaSendiri = perangkatIni && c.akunId == widget.akunLoginId;
+    // Catatan Superadmin (v0.56.0) tampil jujur di log,
+    // tapi hanya Superadmin sendiri yang bisa
+    // mengeluarkannya — Owner tidak mengeluarkan yang di
+    // atasnya.
+    final bolehKeluarkan = !sayaSendiri && (c.akunId != idSuperadmin || widget.akunLoginId == idSuperadmin);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
       child: Row(
@@ -158,7 +163,7 @@ class _PerangkatLogScreenState extends State<PerangkatLogScreen> {
               ],
             ),
           ),
-          if (!sayaSendiri)
+          if (bolehKeluarkan)
             TextButton(
               onPressed: () => _konfirmasiKeluarkan(c),
               style: TextButton.styleFrom(foregroundColor: AppColors.danger),

@@ -353,6 +353,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// dikeluarkan paksa Owner.
   String? _catatanSayaId;
 
+  /// Penjaga batas coba pintu Superadmin (v0.56.0),
+  /// tersimpan per perangkat.
+  PenjagaSuperadmin _penjagaSuperadmin = PenjagaSuperadmin();
+
   // ---------- Role Owner/Kasir (v0.52.0) ----------
   /// Hak penuh: belum ada akun sama sekali (aplikasi terbuka
   /// persis seperti sebelum role ada — kafe pilot tidak
@@ -524,6 +528,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final identitas = await LocalStore.loadIdentitasPerangkat();
     _deviceId = identitas.deviceId;
     _namaPerangkat = identitas.namaPerangkat;
+    _penjagaSuperadmin = await LocalStore.loadPenjagaSuperadmin();
     _desainStruk = await LocalStore.loadStruk();
     final draft = await LocalStore.loadDraftKasir();
     if (!mounted) return;
@@ -1789,6 +1794,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _kasirMasuk(k);
   }
 
+  /// Masuk Superadmin (v0.56.0): PIN tersembunyi sudah
+  /// terbukti di layar login. Akun sintetis di luar daftar
+  /// kasir, hak di atas Owner, bebas aturan satu perangkat
+  /// (tidak diperiksa SSO dan tidak menghalangi akun
+  /// biasa), tapi tetap tercatat di catatan login
+  /// perangkat supaya jejaknya jujur di halaman log.
+  void _superadminMasuk() {
+    final s = akunSuperadmin();
+    _catatMasuk(s);
+    _kasirMasuk(s);
+  }
+
   // ---------- SSO satu akun satu perangkat (v0.55.0) ----------
 
   /// Buat catatan login aktif untuk [k] di perangkat ini
@@ -1893,6 +1910,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (_kasirBiasa) return;
     final target = _loginPerangkat.where((x) => x.id == c.id).firstOrNull;
     if (target == null || !target.aktif) return;
+    // Catatan Superadmin hanya bisa dikeluarkan Superadmin
+    // sendiri (v0.56.0) — Owner tidak mengeluarkan yang di
+    // atasnya.
+    if (target.akunId == idSuperadmin && !(_kasirLogin?.isSuperadmin ?? false)) return;
     setState(() {
       target.keluarPada = DateTime.now();
       target.caraKeluar = 'owner';
@@ -1987,11 +2008,20 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   void _ubahKasir(AkunKasir k) {
+    // Terapkan berdasarkan id ke daftar terbaru (v0.56.0):
+    // formulir bisa memegang objek lama bila sinkron
+    // mengganti isi daftar selagi formulir terbuka.
+    final target = _kasir.where((x) => x.id == k.id).firstOrNull;
+    if (target != null && !identical(target, k)) {
+      target.nama = k.nama;
+      target.peran = k.peran;
+      target.pinHash = k.pinHash;
+    }
     // Kasir yang sedang login ikut nama/peran barunya; bila
     // diturunkan jadi kasir saat di halaman khusus Owner,
     // pulang ke Beranda (v0.52.0).
     if (_kasirLogin?.id == k.id) {
-      _kasirLogin = k;
+      _kasirLogin = target ?? k;
       if (!k.isOwner && _halamanKhususOwner.contains(_index)) _index = 0;
     }
     _kasirBerubah();
@@ -2001,7 +2031,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // Pagar shell (v0.52.0): Owner terakhir & akun yang
     // sedang login tidak bisa dihapus — UI sudah menolak
     // lebih dulu dengan pesan, ini jaring pengamannya.
-    if (alasanTolakHapusAkun(_kasir, k, loginId: _kasirLogin?.id) != null) return;
+    if (alasanTolakHapusAkun(_kasir, k, loginId: _kasirLogin?.id, olehSuperadmin: _kasirLogin?.isSuperadmin ?? false) != null) return;
     _kasir.removeWhere((x) => x.id == k.id);
     // Yang dihapus sedang login di perangkat ini → keluar
     // ke layar login (atau tanpa login bila daftar kosong).
@@ -2041,6 +2071,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               onUbah: _ubahKasir,
               onHapus: _hapusKasir,
               akunLoginId: _kasirLogin?.id,
+              olehSuperadmin: _kasirLogin?.isSuperadmin ?? false,
             ),
           ),
         );
@@ -3048,7 +3079,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           _sesi = ex.sesi;
           _kitchen = ex.dapur;
           _pemasukan = ex.pemasukan;
-          _kasir = ex.kasir;
+          // Daftar kasir diganti isinya, bukan objek
+          // daftarnya (v0.56.0): halaman Kelola Kasir yang
+          // sedang terbuka memegang referensi daftar ini —
+          // mengganti daftar membuat editnya mengubah
+          // daftar yatim dan tidak pernah tersimpan.
+          _kasir
+            ..clear()
+            ..addAll(ex.kasir);
           _loginPerangkat = ex.loginPerangkat;
           // Akun yang sedang login bisa saja dihapus atau
           // diturunkan perannya dari perangkat lain lalu
@@ -3058,7 +3096,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           // kasir saat di halaman khusus Owner berarti pulang
           // ke Beranda. Aplikasi tidak boleh nyangkut di
           // halaman terlarang.
-          if (_kasirLogin != null) {
+          // Superadmin (v0.56.0) akun sintetis di luar
+          // daftar: sinkron tidak boleh mengeluarkannya.
+          if (_kasirLogin != null && !_kasirLogin!.isSuperadmin) {
             final segar = _kasir.where((k) => k.id == _kasirLogin!.id).firstOrNull;
             _kasirLogin = segar;
             if (segar != null && !segar.isOwner && _halamanKhususOwner.contains(_index)) {
@@ -3134,7 +3174,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       // keluar akun sendiri dengan pesan jelas. Keranjang
       // TIDAK dibersihkan — penjualan yang sedang berjalan
       // tidak dibatalkan, kasir berikutnya tinggal login.
-      if (_kasirLogin != null && _catatanSayaId != null) {
+      // Superadmin tidak dikeluarkan paksa oleh siapa pun
+      // (v0.56.0): bebas satu perangkat, keluar hanya
+      // lewat Ganti Kasir sendiri.
+      if (_kasirLogin != null && !_kasirLogin!.isSuperadmin && _catatanSayaId != null) {
         final saya = _loginPerangkat.where((c) => c.id == _catatanSayaId).firstOrNull;
         if (saya != null && !saya.aktif && (saya.caraKeluar == 'owner' || saya.caraKeluar == 'kedaluwarsa')) {
           final nama = _kasirLogin!.nama;
@@ -3614,6 +3657,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         pinPemilikHash: _settings.pinHash,
         onJadikanOwner: _jadikanOwner,
         periksaMasuk: _periksaMasukKasir,
+        onLoginSuperadmin: _superadminMasuk,
+        penjagaSuperadmin: _penjagaSuperadmin,
+        onPenjagaSuperadminBerubah: (p) {
+          _penjagaSuperadmin = p;
+          LocalStore.savePenjagaSuperadmin(p);
+        },
       );
     }
     final screens = <Widget>[

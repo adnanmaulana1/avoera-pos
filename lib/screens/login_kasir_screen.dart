@@ -27,6 +27,10 @@ class LoginKasirScreen extends StatefulWidget {
     this.pinPemilikHash = '',
     this.onJadikanOwner,
     this.periksaMasuk,
+    this.onLoginSuperadmin,
+    this.penjagaSuperadmin,
+    this.onPenjagaSuperadminBerubah,
+    this.sekarang,
   });
 
   final List<AkunKasir> kasir;
@@ -47,6 +51,20 @@ class LoginKasirScreen extends StatefulWidget {
   /// perangkat lain) atau null bila boleh masuk. Null
   /// callback = tanpa pemeriksaan (perilaku lama).
   final Future<String?> Function(AkunKasir akun)? periksaMasuk;
+
+  /// Pintu Superadmin tersembunyi (v0.56.0): ketuk logo
+  /// 7 kali membuka isian PIN-nya. Tanpa petunjuk visual
+  /// apa pun; Superadmin tidak ada di daftar akun. Null =
+  /// pintu mati (perilaku lama).
+  final VoidCallback? onLoginSuperadmin;
+
+  /// Keadaan batas coba pintu Superadmin dari shell
+  /// (tersimpan per perangkat) + kabar tiap berubah.
+  final PenjagaSuperadmin? penjagaSuperadmin;
+  final ValueChanged<PenjagaSuperadmin>? onPenjagaSuperadminBerubah;
+
+  /// Jam yang bisa disimulasi tes (kunci 5 menit).
+  final DateTime Function()? sekarang;
 
   @override
   State<LoginKasirScreen> createState() => _LoginKasirScreenState();
@@ -69,6 +87,78 @@ class _LoginKasirScreenState extends State<LoginKasirScreen> with SingleTickerPr
 
   bool get _tanpaOwner => widget.kasir.isNotEmpty && !adaOwnerAkun(widget.kasir) && widget.onJadikanOwner != null;
   late final AnimationController _goyang;
+
+  // ---------- Pintu Superadmin (v0.56.0) ----------
+  bool _modeSuper = false;
+  int _ketukLogo = 0;
+  DateTime? _ketukTerakhir;
+  late final PenjagaSuperadmin _penjaga = widget.penjagaSuperadmin ?? PenjagaSuperadmin();
+
+  DateTime get _sekarang => widget.sekarang?.call() ?? DateTime.now();
+  bool get _superTerkunci => _penjaga.terkunci(_sekarang);
+
+  /// Ketuk logo: 7 ketukan beruntun (jeda antar ketuk
+  /// tidak lebih 3 detik) membuka isian PIN Superadmin.
+  /// Kurang dari itu tidak terjadi apa-apa.
+  void _logoDiketuk() {
+    if (widget.onLoginSuperadmin == null || _modeSuper) return;
+    final kini = _sekarang;
+    if (_ketukTerakhir == null || kini.difference(_ketukTerakhir!) > const Duration(seconds: 3)) {
+      _ketukLogo = 0;
+    }
+    _ketukTerakhir = kini;
+    _ketukLogo++;
+    if (_ketukLogo >= 7) {
+      _ketukLogo = 0;
+      HapticFeedback.mediumImpact();
+      setState(() {
+        _modeSuper = true;
+        _terpilih = null;
+        _input = '';
+        _error = null;
+      });
+    }
+  }
+
+  void _kembaliDariSuper() {
+    setState(() {
+      _modeSuper = false;
+      _input = '';
+      _error = null;
+    });
+  }
+
+  void _tekanSuper(String d) {
+    if (_input.length >= 4 || _superTerkunci) return;
+    HapticFeedback.selectionClick();
+    final baru = _input + d;
+    if (baru.length < 4) {
+      setState(() {
+        _input = baru;
+        _error = null;
+      });
+      return;
+    }
+    if (pinSuperadminCocok(baru)) {
+      _penjaga.catatBenar();
+      widget.onPenjagaSuperadminBerubah?.call(_penjaga);
+      widget.onLoginSuperadmin?.call();
+      return;
+    }
+    // PIN salah: pesan umum yang sama seperti login biasa,
+    // tidak membocorkan apa-apa. Lima kali berturut-turut
+    // pintu terkunci 5 menit di perangkat ini.
+    final baruTerkunci = _penjaga.catatSalah(_sekarang);
+    widget.onPenjagaSuperadminBerubah?.call(_penjaga);
+    HapticFeedback.mediumImpact();
+    _goyang.forward(from: 0);
+    setState(() {
+      _input = '';
+      _error = baruTerkunci
+          ? 'Terlalu banyak PIN salah. Pintu ini terkunci ${_penjaga.sisaMenitKunci(_sekarang)} menit.'
+          : 'PIN salah — coba lagi.';
+    });
+  }
 
   @override
   void initState() {
@@ -217,7 +307,7 @@ class _LoginKasirScreenState extends State<LoginKasirScreen> with SingleTickerPr
                     constraints: const BoxConstraints(maxWidth: 460),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
-                      child: _terpilih == null ? _langkahPilihNama() : _langkahPin(_terpilih!),
+                      child: _modeSuper ? _langkahSuperadmin() : (_terpilih == null ? _langkahPilihNama() : _langkahPin(_terpilih!)),
                     ),
                   ),
                 ),
@@ -233,7 +323,16 @@ class _LoginKasirScreenState extends State<LoginKasirScreen> with SingleTickerPr
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Center(child: LogoAvorea(skala: 0.82, terang: AppColors.gelap)),
+        // Logo adalah pintu tersembunyi Superadmin
+        // (v0.56.0): 7 ketukan membuka isian PIN-nya.
+        // Tanpa petunjuk visual apa pun.
+        Center(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _logoDiketuk,
+            child: LogoAvorea(skala: 0.82, terang: AppColors.gelap),
+          ),
+        ),
         const SizedBox(height: AppSpacing.md),
         Text(widget.businessName, textAlign: TextAlign.center, style: AppText.subtitle.copyWith(color: AppColors.ink), overflow: TextOverflow.ellipsis),
         const SizedBox(height: AppSpacing.xs),
@@ -377,20 +476,13 @@ class _LoginKasirScreenState extends State<LoginKasirScreen> with SingleTickerPr
     );
   }
 
-  /// Langkah 2: PIN 4 angka untuk kasir terpilih.
-  Widget _langkahPin(AkunKasir k) {
-    final gagal = _error != null;
+  /// Isian PIN bersama (titik + status + papan angka)
+  /// untuk login kasir dan pintu Superadmin.
+  Widget _isianPin({required String status, required ValueChanged<String> onDigit, bool aktif = true}) {
+    final gagal = _error != null || !aktif;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Expanded(flex: 2, child: SizedBox()),
-        _kepala(
-          _modeOwner ? 'Tetapkan Owner' : 'Login Kasir',
-          _modeOwner
-              ? 'Masukkan PIN ${k.nama} untuk jadi Owner.${widget.pinPemilikHash.isNotEmpty ? ' PIN pemilik lama juga bisa.' : ''}'
-              : 'Halo, ${k.nama} — masukkan PIN kamu.',
-        ),
-        const SizedBox(height: 18),
         AnimatedBuilder(
           animation: _goyang,
           builder: (_, child) {
@@ -411,7 +503,7 @@ class _LoginKasirScreenState extends State<LoginKasirScreen> with SingleTickerPr
         ),
         const SizedBox(height: AppSpacing.md),
         Text(
-          _memeriksa ? 'Memeriksa perangkat…' : (_error ?? 'PIN 4 angka'),
+          status,
           textAlign: TextAlign.center,
           style: AppText.small.copyWith(
             color: gagal ? AppColors.danger : AppColors.muted,
@@ -419,39 +511,98 @@ class _LoginKasirScreenState extends State<LoginKasirScreen> with SingleTickerPr
           ),
         ),
         const SizedBox(height: 20),
-        for (final baris in [
-          ['1', '2', '3'],
-          ['4', '5', '6'],
-          ['7', '8', '9'],
-          ['', '0', '<'],
-        ]) ...[
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+        Opacity(
+          opacity: aktif ? 1 : 0.35,
+          child: Column(
             children: [
-              for (var j = 0; j < baris.length; j++) ...[
-                if (j > 0) const SizedBox(width: 28),
-                SizedBox(
-                  width: 72,
-                  height: 72,
-                  child: baris[j].isEmpty
-                      ? null
-                      : _TombolPinLogin(
-                          label: baris[j],
-                          onTap: () => baris[j] == '<' ? _hapus() : _tekan(baris[j]),
-                          onLongPress: baris[j] == '<' ? _hapusSemua : null,
-                        ),
+              for (final baris in [
+                ['1', '2', '3'],
+                ['4', '5', '6'],
+                ['7', '8', '9'],
+                ['', '0', '<'],
+              ]) ...[
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    for (var j = 0; j < baris.length; j++) ...[
+                      if (j > 0) const SizedBox(width: 28),
+                      SizedBox(
+                        width: 72,
+                        height: 72,
+                        child: baris[j].isEmpty
+                            ? null
+                            : _TombolPinLogin(
+                                label: baris[j],
+                                onTap: aktif ? () => baris[j] == '<' ? _hapus() : onDigit(baris[j]) : () {},
+                                onLongPress: aktif && baris[j] == '<' ? _hapusSemua : null,
+                              ),
+                      ),
+                    ],
+                  ],
                 ),
+                const SizedBox(height: 10),
               ],
             ],
           ),
-          const SizedBox(height: 10),
-        ],
+        ),
+      ],
+    );
+  }
+
+  /// Langkah 2: PIN 4 angka untuk kasir terpilih.
+  Widget _langkahPin(AkunKasir k) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Expanded(flex: 2, child: SizedBox()),
+        _kepala(
+          _modeOwner ? 'Tetapkan Owner' : 'Login Kasir',
+          _modeOwner
+              ? 'Masukkan PIN ${k.nama} untuk jadi Owner.${widget.pinPemilikHash.isNotEmpty ? ' PIN pemilik lama juga bisa.' : ''}'
+              : 'Halo, ${k.nama} — masukkan PIN kamu.',
+        ),
+        const SizedBox(height: 18),
+        _isianPin(
+          status: _memeriksa ? 'Memeriksa perangkat…' : (_error ?? 'PIN 4 angka'),
+          onDigit: _tekan,
+        ),
         const SizedBox(height: AppSpacing.md),
         Center(
           child: TextButton.icon(
             onPressed: _kembali,
             icon: const Icon(Ikon.arrow_back, size: 18),
             label: const Text('Bukan saya — ganti nama'),
+          ),
+        ),
+        const Expanded(flex: 3, child: SizedBox()),
+      ],
+    );
+  }
+
+  /// Isian PIN Superadmin (v0.56.0) — hanya muncul sesudah
+  /// logo diketuk 7 kali. Terkunci sesudah 5 PIN salah
+  /// berturut-turut; login akun biasa tidak terpengaruh.
+  Widget _langkahSuperadmin() {
+    final terkunci = _superTerkunci;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Expanded(flex: 2, child: SizedBox()),
+        _kepala('Superadmin', 'Masukkan PIN Superadmin.'),
+        const SizedBox(height: 18),
+        _isianPin(
+          status: terkunci
+              ? 'Terlalu banyak PIN salah. Pintu ini terkunci ${_penjaga.sisaMenitKunci(_sekarang)} menit.'
+              : (_error ?? 'PIN 4 angka'),
+          onDigit: _tekanSuper,
+          aktif: !terkunci,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        Center(
+          child: TextButton.icon(
+            onPressed: _kembaliDariSuper,
+            icon: const Icon(Ikon.arrow_back, size: 18),
+            label: const Text('Kembali'),
           ),
         ),
         const Expanded(flex: 3, child: SizedBox()),

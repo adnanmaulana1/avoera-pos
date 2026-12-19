@@ -29,6 +29,7 @@ class KelolaKasirScreen extends StatefulWidget {
     required this.onUbah,
     required this.onHapus,
     this.akunLoginId,
+    this.olehSuperadmin = false,
   });
 
   /// Daftar kasir yang sama dengan milik shell (referensi
@@ -41,6 +42,11 @@ class KelolaKasirScreen extends StatefulWidget {
   /// Id akun yang sedang login di perangkat ini (v0.52.0) —
   /// akun itu tidak boleh menghapus/menurunkan dirinya.
   final String? akunLoginId;
+
+  /// Dibuka Superadmin (v0.56.0): pagar Owner-terakhir /
+  /// diri-sendiri ditembus, dan tiap akun punya tombol
+  /// Reset PIN eksplisit (lupa PIN tanpa tahu PIN lama).
+  final bool olehSuperadmin;
 
   @override
   State<KelolaKasirScreen> createState() => _KelolaKasirScreenState();
@@ -90,7 +96,7 @@ class _KelolaKasirScreenState extends State<KelolaKasirScreen> {
               }
             }
             if (awal != null) {
-              final tolak = alasanTolakUbahPeran(widget.kasir, awal, peran, loginId: widget.akunLoginId);
+              final tolak = alasanTolakUbahPeran(widget.kasir, awal, peran, loginId: widget.akunLoginId, olehSuperadmin: widget.olehSuperadmin);
               if (tolak != null) {
                 setSheet(() => error = tolak);
                 return;
@@ -170,8 +176,72 @@ class _KelolaKasirScreenState extends State<KelolaKasirScreen> {
     if (mounted) setState(() {});
   }
 
+  /// Reset PIN akun (khusus Superadmin, v0.56.0): PIN baru
+  /// dibuatkan tanpa tahu PIN lama — jalan keluar akun
+  /// Owner/Kasir yang lupa PIN.
+  Future<void> _resetPin(AkunKasir k) async {
+    final pinCtrl = TextEditingController();
+    final ulangCtrl = TextEditingController();
+    String? error;
+    await showAppSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => FormSheet(
+          title: 'Reset PIN ${k.nama}',
+          errorText: error,
+          saveLabel: 'Simpan PIN Baru',
+          onSave: () {
+            final pin = pinCtrl.text.trim();
+            if (!RegExp(r'^\d{4}$').hasMatch(pin)) {
+              setSheet(() => error = 'PIN harus tepat 4 angka.');
+              return;
+            }
+            if (pin != ulangCtrl.text.trim()) {
+              setSheet(() => error = 'Ulangi PIN tidak sama.');
+              return;
+            }
+            k.pinHash = hashPin(pin);
+            widget.onUbah(k);
+            Navigator.of(ctx).pop();
+            tampilToast(context, 'PIN ${k.nama} sudah diganti.', icon: Ikon.key_outlined);
+          },
+          children: [
+            Text(
+              'PIN lama ${k.nama} langsung tidak berlaku. Beritahu PIN baru ini ke ${k.nama} supaya bisa login lagi.',
+              style: AppText.small.copyWith(color: AppColors.muted),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            const FormLabel('PIN baru (4 angka)'),
+            TextField(
+              controller: pinCtrl,
+              keyboardType: TextInputType.number,
+              obscureText: true,
+              maxLength: 4,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(hintText: '4 angka'),
+              textInputAction: TextInputAction.next,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            const FormLabel('Ulangi PIN baru'),
+            TextField(
+              controller: ulangCtrl,
+              keyboardType: TextInputType.number,
+              obscureText: true,
+              maxLength: 4,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(hintText: 'Ketik ulang PIN'),
+            ),
+          ],
+        ),
+      ),
+    );
+    disposeControllersLater([pinCtrl, ulangCtrl]);
+    if (mounted) setState(() {});
+  }
+
   Future<void> _hapus(AkunKasir k) async {
-    final tolak = alasanTolakHapusAkun(widget.kasir, k, loginId: widget.akunLoginId);
+    final tolak = alasanTolakHapusAkun(widget.kasir, k, loginId: widget.akunLoginId, olehSuperadmin: widget.olehSuperadmin);
     if (tolak != null) {
       tampilToast(context, tolak, icon: Ikon.lock_outlined);
       return;
@@ -268,6 +338,13 @@ class _KelolaKasirScreenState extends State<KelolaKasirScreen> {
                               ],
                             ),
                           ),
+                          if (widget.olehSuperadmin)
+                            IconButton(
+                              tooltip: 'Reset PIN',
+                              icon: const Icon(Ikon.key_outlined, size: 20),
+                              color: AppColors.accentDark,
+                              onPressed: () => _resetPin(daftar[i]),
+                            ),
                           IconButton(
                             tooltip: 'Ubah kasir',
                             icon: const Icon(Ikon.edit_outlined, size: 20),
