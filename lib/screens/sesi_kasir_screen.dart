@@ -31,7 +31,10 @@ class SesiKasirScreen extends StatelessWidget {
   final String branchId;
   final String branchName;
   final void Function(String namaKasir, int modalAwal) onBuka;
-  final void Function(SesiKasir sesi, int tunaiFisik, int pengeluaranLaci, String catatan) onTutup;
+  /// Menutup sesi; mengembalikan true hanya bila sesi
+  /// BENAR-BENAR tertutup di daftar terbaru shell
+  /// (v0.55.0) — lembar sukses bergantung pada ini.
+  final bool Function(SesiKasir sesi, int tunaiFisik, int pengeluaranLaci, String catatan) onTutup;
 
   /// Cetak laporan tutup kasir dari lembar sukses
   /// (v0.44.0). Null = lembar sukses tidak ditampilkan
@@ -279,6 +282,14 @@ class DetailSesiScreen extends StatelessWidget {
                 BarisNilai(label: 'Ditutup', nilai: '${labelTgl(sesi.ditutupPada!)} ${SesiKasirScreen.teksJam(sesi.ditutupPada!)}'),
                 const GarisTipis(),
                 BarisNilai(label: 'Kasir', nilai: sesi.namaKasir.isEmpty ? '—' : sesi.namaKasir),
+                if ((sesi.perangkatBuka ?? '').isNotEmpty) ...[
+                  const GarisTipis(),
+                  BarisNilai(label: 'Dibuka dari', nilai: sesi.perangkatBuka!),
+                ],
+                if ((sesi.perangkatTutup ?? '').isNotEmpty) ...[
+                  const GarisTipis(),
+                  BarisNilai(label: 'Ditutup dari', nilai: sesi.perangkatTutup!),
+                ],
                 if ((sesi.ditutupOleh ?? '').isNotEmpty) ...[
                   const GarisTipis(),
                   BarisNilai(label: 'Ditutup oleh', nilai: sesi.ditutupOleh!),
@@ -596,13 +607,15 @@ Future<void> showTutupKasirSheet(
   BuildContext context, {
   required SesiKasir sesi,
   required RingkasanSesi ringkasan,
-  required void Function(int tunaiFisik, int pengeluaranLaci, String catatan) onTutup,
+  required bool Function(int tunaiFisik, int pengeluaranLaci, String catatan) onTutup,
   Future<String?> Function(SesiKasir sesi, RingkasanSesi ringkasan)? onCetakLaporan,
 }) async {
   final fisikCtrl = TextEditingController();
   final keluarCtrl = TextEditingController(text: ThousandsFormatter.format(ringkasan.totalPengeluaran));
   final catatanCtrl = TextEditingController();
   String? error;
+  var simpanDitekan = false;
+  var berhasilTutup = false;
   int? bacaRp(TextEditingController c) => int.tryParse(c.text.replaceAll('.', ''));
   await showAppSheet<void>(
     context: context,
@@ -622,7 +635,8 @@ Future<void> showTutupKasirSheet(
               setSheet(() => error = 'Isi dulu uang tunai hasil hitung fisik di laci.');
               return;
             }
-            onTutup(fisik, keluar, catatanCtrl.text.trim());
+            simpanDitekan = true;
+            berhasilTutup = onTutup(fisik, keluar, catatanCtrl.text.trim());
             Navigator.of(ctx).pop();
           },
           children: [
@@ -699,9 +713,21 @@ Future<void> showTutupKasirSheet(
   );
   disposeControllersLater([fisikCtrl, keluarCtrl, catatanCtrl]);
   // Lembar sukses (v0.44.0): hanya bila sesi BENAR-BENAR
-  // jadi ditutup (onTutup mengisi ditutupPada) — lembar
-  // yang dibatalkan/di-swipe tidak memunculkannya.
-  if (onCetakLaporan != null && !sesi.terbuka && context.mounted) {
+  // tertutup di daftar terbaru shell (v0.55.0) — bukan
+  // sekadar objek sesi yang dipegang lembar ini, yang bisa
+  // jadi objek yatim sesudah sinkron mengganti daftar sesi
+  // selagi lembar terbuka (kejadian video 19 Des: lembar
+  // sukses muncul tapi sesi tetap terbuka).
+  if (simpanDitekan && !berhasilTutup && context.mounted) {
+    tampilToast(
+      context,
+      'Sesi ini sudah tertutup — mungkin baru ditutup dari perangkat lain. Tidak ada yang diubah.',
+      icon: Ikon.warning_amber_outlined,
+      warna: AppColors.warning,
+      durasi: const Duration(seconds: 5),
+    );
+  }
+  if (onCetakLaporan != null && berhasilTutup && context.mounted) {
     await showKasirDitutupSheet(
       context,
       sesi: sesi,

@@ -98,7 +98,7 @@ void main() {
         body: Builder(
           builder: (ctx) => Center(
             child: TextButton(
-              onPressed: () => showTutupKasirSheet(ctx, sesi: sesi, ringkasan: ringkasan, onTutup: (_, _, _) {}),
+              onPressed: () => showTutupKasirSheet(ctx, sesi: sesi, ringkasan: ringkasan, onTutup: (_, _, _) => true),
               child: const Text('Buka Lembar'),
             ),
           ),

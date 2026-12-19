@@ -84,6 +84,7 @@ class DataEkstra {
     this.dapur = const [],
     this.pemasukan = const [],
     this.kasir = const [],
+    this.loginPerangkat = const [],
     this.struk,
     this.draft,
   });
@@ -101,10 +102,14 @@ class DataEkstra {
   /// supaya edit lokal (tambah/ubah/hapus kasir, reset PIN)
   /// tidak ditimpa salinan server.
   final List<AkunKasir> kasir;
+
+  /// Catatan login per perangkat (v0.55.0, SSO satu akun
+  /// satu perangkat): sublist ekstra seperti yang lain.
+  final List<CatatanLogin> loginPerangkat;
   final DesainStruk? struk;
   final DraftKasir? draft;
 
-  int get jumlah => promos.length + expenses.length + hutang.length + mutasi.length + sesi.length + dapur.length + pemasukan.length + kasir.length;
+  int get jumlah => promos.length + expenses.length + hutang.length + mutasi.length + sesi.length + dapur.length + pemasukan.length + kasir.length + loginPerangkat.length;
 
   Map<String, dynamic> toJson() => {
         'promos': [for (final p in promos) p.toJson()],
@@ -115,6 +120,7 @@ class DataEkstra {
         'dapur': [for (final d in dapur) d.toJson()],
         'pemasukan': [for (final p in pemasukan) p.toJson()],
         'kasir': [for (final k in kasir) k.toJson()],
+        'loginPerangkat': [for (final l in loginPerangkat) l.toJson()],
         if (struk != null) 'struk': struk!.toJson(),
         if (draft != null) 'draft': draft!.toJson(),
       };
@@ -136,6 +142,10 @@ class DataEkstra {
         // Blob lama (sebelum v0.50.0) tidak punya kunci
         // 'kasir' → daftar kosong, login tidak aktif.
         kasir: _daftar(j, 'kasir', AkunKasir.fromJson),
+        // Blob perangkat lama tidak punya kunci ini →
+        // daftar kosong; baris loginPerangkat di awan tetap
+        // jadi sumbernya (perangkat lama tidak rusak).
+        loginPerangkat: _daftar(j, 'loginPerangkat', CatatanLogin.fromJson),
         struk: j['struk'] is Map ? DesainStruk.fromJson((j['struk'] as Map).cast<String, dynamic>()) : null,
         draft: j['draft'] is Map ? DraftKasir.fromJson((j['draft'] as Map).cast<String, dynamic>()) : null,
       );
@@ -171,7 +181,16 @@ DataEkstra gabungEkstra({
     for (final s in sv) {
       final i = hasil.indexWhere((e) => idOf(e) == idOf(s));
       if (i >= 0) {
-        if (!kotorSub.contains(idOf(s))) hasil[i] = s;
+        // Sesi tertutup tidak boleh dikalahkan salinan
+        // terbuka (v0.55.0, kejadian video 19 Des): edit
+        // lokal pada salinan yang masih terbuka kalah dari
+        // penutupan yang sudah tercatat di server.
+        final tertutupMenang = sub == 'sesi' &&
+            s is SesiKasir &&
+            hasil[i] is SesiKasir &&
+            !s.terbuka &&
+            (hasil[i] as SesiKasir).terbuka;
+        if (tertutupMenang || !kotorSub.contains(idOf(s))) hasil[i] = s;
       } else {
         hasil.add(s);
       }
@@ -197,6 +216,7 @@ DataEkstra gabungEkstra({
     dapur: per('dapur', lokal.dapur, server.dapur, (d) => d.id),
     pemasukan: per('pemasukan', lokal.pemasukan, server.pemasukan, (p) => p.id),
     kasir: per('kasir', lokal.kasir, server.kasir, (k) => k.id),
+    loginPerangkat: per('loginPerangkat', lokal.loginPerangkat, server.loginPerangkat, (l) => l.id),
     struk: strukKotor ? (lokal.struk ?? server.struk) : (server.struk ?? lokal.struk),
     draft: draftKotor ? (lokal.draft ?? server.draft) : (server.draft ?? lokal.draft),
   );
@@ -240,6 +260,7 @@ Map<String, Set<String>> ekstraKotorDariSnapshot({required DataEkstra lokal, req
     'x:dapur': per(lokal.dapur, snapshot.dapur, (d) => d.id, (d) => d.toJson()),
     'x:pemasukan': per(lokal.pemasukan, snapshot.pemasukan, (p) => p.id, (p) => p.toJson()),
     'x:kasir': per(lokal.kasir, snapshot.kasir, (k) => k.id, (k) => k.toJson()),
+    'x:loginPerangkat': per(lokal.loginPerangkat, snapshot.loginPerangkat, (l) => l.id, (l) => l.toJson()),
   };
 }
 
@@ -254,6 +275,7 @@ Map<String, Set<String>> dikenalEkstra(DataEkstra g) => {
       'x:dapur': {for (final d in g.dapur) d.id},
       'x:pemasukan': {for (final p in g.pemasukan) p.id},
       'x:kasir': {for (final k in g.kasir) k.id},
+      'x:loginPerangkat': {for (final l in g.loginPerangkat) l.id},
     };
 
 /// Sublist data ekstra yang sejak v0.53.0 disimpan sebagai
@@ -262,7 +284,7 @@ Map<String, Set<String>> dikenalEkstra(DataEkstra g) => {
 /// hanya di dalam satu blob 'extras'. Nama jenis persis
 /// nama kunci blob-nya. Desain struk & draf keranjang
 /// (objek tunggal) tetap tinggal di blob.
-const sublistBarisEkstra = ['promos', 'expenses', 'hutang', 'mutasi', 'sesi', 'dapur', 'pemasukan', 'kasir'];
+const sublistBarisEkstra = ['promos', 'expenses', 'hutang', 'mutasi', 'sesi', 'dapur', 'pemasukan', 'kasir', 'loginPerangkat'];
 
 /// Jenis baris penanda hapus di `avoera_items`: id-nya
 /// `<sub>:<id item>`. Penanda ini yang membuat penghapusan
@@ -477,8 +499,28 @@ HasilGabungBaris gabungBarisEkstra({
       // Blob tidak pernah membuka lagi sesi tertutup.
       final blobMembukaLagi = sub == 'sesi' && s != null && s['ditutupPada'] != null && b != null && b['ditutupPada'] == null;
 
+      // Sesi tertutup menang atas salinan terbuka untuk id
+      // yang sama (v0.55.0, kejadian video 19 Des): cap
+      // yang lebih baru pada salinan terbuka perangkat lain
+      // tidak boleh membuka lagi sesi yang sudah ditutup.
+      // Dua-duanya tertutup → aturan cap biasa di bawah.
+      final sesiTertutupBaris = sub == 'sesi' && r != null && r['ditutupPada'] != null;
+      final sesiTertutupBlob = sub == 'sesi' && b != null && b['ditutupPada'] != null;
+      final sesiLokalTerbuka = sub == 'sesi' && l != null && l['ditutupPada'] == null;
+
       Map<String, dynamic>? menang;
-      if (lKotor) {
+      if (lKotor && sesiLokalTerbuka && sesiTertutupBaris) {
+        // Edit lokal pada salinan terbuka kalah dari
+        // penutupan di baris server; tidak ada upsert.
+        menang = r;
+        if (tanda != null) hapusBaris.add((jenis: jenisPenandaHapus, id: '$sub:$id'));
+      } else if (lKotor && sesiLokalTerbuka && sesiTertutupBlob) {
+        // Penutupan dari perangkat lama (blob) juga menang
+        // atas edit terbuka lokal: impor + jadikan baris.
+        menang = {...b, 'diubahPada': _capItem(b)?.toUtc().toIso8601String() ?? capSekarang};
+        antreUpsert(sub, id, menang);
+        if (tanda != null) hapusBaris.add((jenis: jenisPenandaHapus, id: '$sub:$id'));
+      } else if (lKotor) {
         // Edit lokal menang atas semuanya, termasuk penanda
         // hapus perangkat lain.
         menang = {...l, 'diubahPada': capSekarang};
@@ -514,12 +556,21 @@ HasilGabungBaris gabungBarisEkstra({
         // perangkat baru): yang tertutup tidak boleh kalah
         // oleh yang masih terbuka.
         final blobMenutupSesi = sub == 'sesi' && bb['ditutupPada'] != null && rr['ditutupPada'] == null;
-        if (blobMenutupSesi || (capB != null && (capR == null || capB.isAfter(capR)))) {
+        // Kebalikannya juga (v0.55.0): baris tertutup
+        // mengalahkan blob terbuka walau cap blob lebih baru.
+        final barisMenutupSesi = sub == 'sesi' && rr['ditutupPada'] != null && bb['ditutupPada'] == null;
+        if (barisMenutupSesi) {
+          menang = r;
+        } else if (blobMenutupSesi || (capB != null && (capR == null || capB.isAfter(capR)))) {
           menang = {...bb, 'diubahPada': capB?.toUtc().toIso8601String() ?? capSekarang};
           antreUpsert(sub, id, menang);
         } else {
           menang = r;
         }
+      } else if (sub == 'sesi' && bBerubah && b != null && b['ditutupPada'] == null && sesiTertutupBaris) {
+        // Blob terbuka perangkat lama tidak mengalahkan
+        // baris sesi yang sudah tertutup (v0.55.0).
+        menang = r;
       } else if (bBerubah && !blobMembukaLagi) {
         // Perubahan perangkat lama / migrasi union: impor
         // ke baris. Cap lama dipertahankan bila ada.
@@ -556,6 +607,26 @@ HasilGabungBaris gabungBarisEkstra({
           }
         }
         daftarMenang = daftarMenang.sublist(0, 800);
+      }
+    }
+    if (sub == 'loginPerangkat') {
+      // Riwayat log dibatasi 200 catatan terbaru; yang
+      // masih aktif tidak pernah dipangkas (v0.55.0).
+      daftarMenang.sort((a, b) => (b['masukPada'] as String? ?? '').compareTo(a['masukPada'] as String? ?? ''));
+      if (daftarMenang.length > 200) {
+        final simpan = <Map<String, dynamic>>[];
+        for (final c in daftarMenang) {
+          if (c['keluarPada'] == null || simpan.length < 200) {
+            simpan.add(c);
+          } else {
+            final idLebih = c['id'] as String;
+            if (rw.containsKey(idLebih)) hapusBaris.add((jenis: sub, id: idLebih));
+            if (!penanda.containsKey('$sub:$idLebih')) {
+              antreUpsert(jenisPenandaHapus, '$sub:$idLebih', {'diubahPada': capSekarang});
+            }
+          }
+        }
+        daftarMenang = simpan;
       }
     }
     gabunganJson[sub] = daftarMenang;
@@ -818,6 +889,54 @@ Future<InfoKodeUsaha> _periksaKodeUsahaKerja(SupabaseClient client, String kode)
   if (barisMenu.isNotEmpty) return InfoKodeUsaha(ada: true, namaUsaha: nama);
   final barisItem = await client.from('avoera_items').select('id').eq('business_key', kode).limit(1);
   return InfoKodeUsaha(ada: barisItem.isNotEmpty, namaUsaha: nama);
+}
+
+/// Jahitan tes tarikan catatan login segar (pola
+/// jahitanPeriksaKodeUsaha): bila diisi, dipakai
+/// menggantikan panggilan awan sungguhan. Produksi null.
+Future<List<CatatanLogin>?> Function(AppSettings settings)? jahitanTarikCatatanLogin;
+
+/// Tarik catatan login segar dari awan untuk pemeriksaan
+/// SSO saat login (v0.55.0) — HANYA membaca baris
+/// 'loginPerangkat', batas waktu singkat supaya layar
+/// login tidak menggantung. Null = awan tidak terjangkau /
+/// belum diatur / tabel belum ada; pemanggil memakai
+/// catatan terakhir yang diketahui perangkat ini (kasir
+/// tidak terkunci gara-gara internet mati di awal shift).
+Future<List<CatatanLogin>?> tarikCatatanLoginSegar(AppSettings settings) async {
+  final jahitan = jahitanTarikCatatanLogin;
+  if (jahitan != null) return jahitan(settings);
+  final kode = settings.businessKey.trim();
+  var url = settings.supabaseUrl.trim();
+  while (url.endsWith('/')) {
+    url = url.substring(0, url.length - 1);
+  }
+  if (kode.isEmpty || url.isEmpty || settings.supabaseAnonKey.trim().isEmpty) return null;
+  final client = SupabaseClient(
+    url,
+    settings.supabaseAnonKey.trim(),
+    headers: {'x-business-key': kode},
+    authOptions: const AuthClientOptions(autoRefreshToken: false),
+  );
+  try {
+    return await _tarikCatatanLoginKerja(client, kode).timeout(const Duration(seconds: 6));
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<List<CatatanLogin>?> _tarikCatatanLoginKerja(SupabaseClient client, String kode) async {
+  try {
+    final rows = await client.from('avoera_items').select('data').eq('business_key', kode).eq('jenis', 'loginPerangkat');
+    return [
+      for (final r in rows)
+        if (r['data'] is Map) CatatanLogin.fromJson((r['data'] as Map).cast<String, dynamic>()),
+    ];
+  } catch (_) {
+    return null;
+  } finally {
+    await client.dispose();
+  }
 }
 
 Future<HasilSinkron> sinkronkanSupabase({

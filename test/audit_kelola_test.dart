@@ -80,7 +80,9 @@ void main() {
     expect(find.text('Pajak (10%)'), findsOneWidget);
 
     await kePengaturan(tester);
-    await tester.tap(find.text('Pajak'));
+    // Daftar Pengaturan bertambah baris Perangkat & Log
+    // Masuk (v0.55.0): baris Pajak kini di bawah layar.
+    await tapKelola(tester, 'Pajak');
     await tester.pumpAndSettle();
     await tester.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), '11');
     await tester.tap(find.text('Simpan'));
@@ -90,7 +92,9 @@ void main() {
     final data = await LocalStore.load();
     expect(data.settings.taxPercent, 11, reason: 'Pajak baru harus tersimpan permanen');
 
-    await tester.tap(find.text('Kasir').last);
+    // 'Kasir' pertama = navigasi samping; yang terakhir bisa
+    // judul seksi Kasir di dalam Pengaturan sendiri.
+    await tester.tap(find.text('Kasir').first);
     await tester.pumpAndSettle();
     expect(find.text('Pajak (11%)'), findsOneWidget, reason: 'Panel kasir harus memakai pajak baru');
   });
@@ -179,7 +183,7 @@ void main() {
     await tester.pumpAndSettle();
     // Sejak v0.25.0 nama studio tidak tampil lagi di aplikasi.
     expect(find.textContaining('Webtales'), findsNothing, reason: 'Nama studio tidak boleh tampil');
-    expect(find.descendant(of: find.byType(Dialog), matching: find.text('Versi 0.54.0')), findsOneWidget);
+    expect(find.descendant(of: find.byType(Dialog), matching: find.text('Versi 0.55.0')), findsOneWidget);
     await tester.tap(find.text('Tutup'));
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing, reason: 'Popup harus tertutup');

@@ -7,7 +7,7 @@ import 'struk.dart';
 
 /// Data aplikasi yang tersimpan permanen di perangkat.
 class AppData {
-  AppData({required this.menus, required this.ingredients, required this.settings, this.transactions = const [], this.notifications = const [], this.mutasi = const [], this.expenses = const [], this.hutang = const [], this.promos = const [], this.sesi = const [], this.dapur = const [], this.pemasukan = const [], this.kasir = const []});
+  AppData({required this.menus, required this.ingredients, required this.settings, this.transactions = const [], this.notifications = const [], this.mutasi = const [], this.expenses = const [], this.hutang = const [], this.promos = const [], this.sesi = const [], this.dapur = const [], this.pemasukan = const [], this.kasir = const [], this.loginPerangkat = const []});
   final List<MenuItem> menus;
   final List<Ingredient> ingredients;
   final AppSettings settings;
@@ -24,6 +24,10 @@ class AppData {
   /// Daftar akun kasir login PIN (v0.50.0). Kosong = login
   /// kasir tidak aktif, aplikasi jalan seperti sebelumnya.
   final List<AkunKasir> kasir;
+
+  /// Catatan login per perangkat (v0.55.0, SSO satu akun
+  /// satu perangkat + halaman log Owner).
+  final List<CatatanLogin> loginPerangkat;
 }
 
 /// Tempat simpan lokal (SharedPreferences + JSON).
@@ -45,6 +49,9 @@ class LocalStore {
   static const _kDapur = 'avoera.dapur.v1';
   static const _kPemasukan = 'avoera.pemasukan.v1';
   static const _kKasir = 'avoera.kasir.v1';
+  static const _kLoginPerangkat = 'avoera.loginperangkat.v1';
+  static const _kDeviceId = 'avoera.deviceid.v1';
+  static const _kNamaPerangkat = 'avoera.namaperangkat.v1';
   static const _kSyncMeta = 'avoera.syncmeta.v1';
   static const _kUpdateMeta = 'avoera.updatemeta.v1';
   static const _kNotifKunci = 'avoera.notifkunci.v1';
@@ -66,6 +73,7 @@ class LocalStore {
         dapur: _decodeList(prefs.getString(_kDapur), KitchenOrder.fromJson) ?? seedKitchenOrders(),
         pemasukan: _decodeList(prefs.getString(_kPemasukan), Pemasukan.fromJson) ?? <Pemasukan>[],
         kasir: _decodeList(prefs.getString(_kKasir), AkunKasir.fromJson) ?? <AkunKasir>[],
+        loginPerangkat: _decodeList(prefs.getString(_kLoginPerangkat), CatatanLogin.fromJson) ?? <CatatanLogin>[],
       );
     } catch (_) {
       // Penyimpanan tidak tersedia (mis. lingkungan tes) → data contoh.
@@ -114,6 +122,43 @@ class LocalStore {
   static Future<void> saveDapur(List<KitchenOrder> d) => _save(_kDapur, d.map((x) => x.toJson()).toList());
   static Future<void> savePemasukan(List<Pemasukan> p) => _save(_kPemasukan, p.map((x) => x.toJson()).toList());
   static Future<void> saveKasir(List<AkunKasir> k) => _save(_kKasir, k.map((x) => x.toJson()).toList());
+  static Future<void> saveLoginPerangkat(List<CatatanLogin> l) => _save(_kLoginPerangkat, l.map((x) => x.toJson()).toList());
+
+  /// Identitas perangkat ini (v0.55.0): id tetap per
+  /// instalasi + nama yang bisa diganti pemilik. Disimpan
+  /// di kunci sendiri, BUKAN di pengaturan (pengaturan
+  /// ikut sinkron; identitas perangkat tidak boleh pindah
+  /// ke perangkat lain). Bertahan sesudah keluar akun;
+  /// install ulang / Reset Total = id baru, dan catatan
+  /// login lama yang nyangkut dikeluarkan Owner dari
+  /// halaman log (atau kedaluwarsa sendiri >24 jam).
+  static Future<({String deviceId, String namaPerangkat})> loadIdentitasPerangkat() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      var id = prefs.getString(_kDeviceId) ?? '';
+      if (id.isEmpty) {
+        id = 'd${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+        await prefs.setString(_kDeviceId, id);
+      }
+      var nama = prefs.getString(_kNamaPerangkat) ?? '';
+      if (nama.isEmpty) {
+        nama = 'Perangkat ${id.substring(id.length - 4).toUpperCase()}';
+        await prefs.setString(_kNamaPerangkat, nama);
+      }
+      return (deviceId: id, namaPerangkat: nama);
+    } catch (_) {
+      return (deviceId: 'd-tes', namaPerangkat: 'Perangkat ini');
+    }
+  }
+
+  static Future<void> saveNamaPerangkat(String nama) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kNamaPerangkat, nama);
+    } catch (_) {
+      // Gagal simpan tidak boleh menjatuhkan aplikasi.
+    }
+  }
 
   /// Meta sinkron untuk halaman Status Sinkronisasi: jumlah
   /// perubahan yang menunggu per tabel + laporan sinkron terakhir.

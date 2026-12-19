@@ -102,6 +102,16 @@ void main() {
     await _muatFont();
   });
 
+  // Pemeriksaan SSO (v0.55.0) tidak menyentuh jaringan di
+  // tes lama: awan dianggap tak terjangkau, login memakai
+  // catatan lokal (kosong = bebas).
+  setUp(() {
+    jahitanTarikCatatanLogin = (_) async => null;
+  });
+  tearDown(() {
+    jahitanTarikCatatanLogin = null;
+  });
+
   // ---------- Model & JSON lama ----------
 
   test('JSON lama SesiKasir & TxRecord tanpa field baru tetap terbaca', () {

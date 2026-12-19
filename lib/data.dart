@@ -4,13 +4,13 @@ import 'package:avoera_pos/ikon.dart';
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.54.0';
+const appVersion = '0.55.0';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 101;
+const appBuild = 102;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -1516,6 +1516,150 @@ String? alasanTolakUbahPeran(List<AkunKasir> daftar, AkunKasir target, String pe
 bool pinOwnerCocok(List<AkunKasir> daftar, String pinHash) =>
     pinHash.isNotEmpty && daftar.any((k) => k.isOwner && k.pinHash == pinHash);
 
+// ---------- Catatan login perangkat (SSO, v0.55.0) ----------
+
+/// Satu catatan masuk akun kasir di satu perangkat
+/// (v0.55.0, permintaan Adnan: satu akun satu perangkat
+/// kayak single sign-on). Tersimpan lokal + ikut sinkron
+/// sebagai baris sendiri-sendiri jenis 'loginPerangkat',
+/// jadi semua perangkat tahu akun mana sedang dipegang
+/// perangkat mana. [keluarPada] null = masih aktif.
+/// [caraKeluar]: 'sendiri' (Ganti Kasir/keluar akun),
+/// 'owner' (dikeluarkan paksa Owner dari halaman log),
+/// 'kedaluwarsa' (detak berhenti >24 jam lalu akun dipakai
+/// perangkat lain). [terakhirAktif] adalah detak jantung:
+/// diperbarui mengikuti sinkron, dihemat >5 menit.
+class CatatanLogin {
+  CatatanLogin({
+    String? id,
+    required this.akunId,
+    required this.namaAkun,
+    required this.deviceId,
+    required this.namaPerangkat,
+    required this.masukPada,
+    DateTime? terakhirAktif,
+    this.keluarPada,
+    this.caraKeluar,
+  })  : id = id ?? 'l${masukPada.microsecondsSinceEpoch}',
+        terakhirAktif = terakhirAktif ?? masukPada;
+
+  final String id;
+  final String akunId;
+  final String namaAkun;
+  final String deviceId;
+  String namaPerangkat;
+  final DateTime masukPada;
+  DateTime terakhirAktif;
+  DateTime? keluarPada;
+  String? caraKeluar;
+
+  bool get aktif => keluarPada == null;
+
+  /// Label cara keluar untuk halaman log.
+  String get labelCaraKeluar => switch (caraKeluar) {
+        'owner' => 'dikeluarkan Owner',
+        'kedaluwarsa' => 'kedaluwarsa (perangkat lama tidak aktif)',
+        _ => 'keluar sendiri',
+      };
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'akunId': akunId,
+        'namaAkun': namaAkun,
+        'deviceId': deviceId,
+        'namaPerangkat': namaPerangkat,
+        'masukPada': masukPada.toIso8601String(),
+        'terakhirAktif': terakhirAktif.toIso8601String(),
+        'keluarPada': keluarPada?.toIso8601String(),
+        'caraKeluar': caraKeluar,
+      };
+
+  factory CatatanLogin.fromJson(Map<String, dynamic> j) => CatatanLogin(
+        id: j['id'] as String?,
+        akunId: j['akunId'] as String? ?? '',
+        namaAkun: j['namaAkun'] as String? ?? '',
+        deviceId: j['deviceId'] as String? ?? '',
+        namaPerangkat: j['namaPerangkat'] as String? ?? 'Perangkat lain',
+        masukPada: DateTime.tryParse(j['masukPada'] as String? ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
+        terakhirAktif: DateTime.tryParse(j['terakhirAktif'] as String? ?? ''),
+        keluarPada: DateTime.tryParse(j['keluarPada'] as String? ?? ''),
+        caraKeluar: j['caraKeluar'] as String?,
+      );
+}
+
+/// Batas detak jantung sebelum catatan aktif dianggap
+/// kedaluwarsa (v0.55.0): perangkat yang hilang/rusak/
+/// install ulang tidak mengunci akun selamanya, tapi kasir
+/// yang offline SEHARIAN tidak terkunci — kedaluwarsa hanya
+/// membuka jalan login BARU di perangkat lain sesudah
+/// 24 jam tanpa detak, tidak pernah mengeluarkan kasir
+/// yang sedang jualan di perangkatnya sendiri.
+const batasKedaluwarsaLogin = Duration(hours: 24);
+
+/// Catatan aktif yang sedang memegang [akunId] di perangkat
+/// LAIN dan belum kedaluwarsa — penghalang login SSO.
+/// null = akun bebas dipakai perangkat ini.
+CatatanLogin? pemegangAkunDiPerangkatLain(
+  List<CatatanLogin> catatan, {
+  required String akunId,
+  required String deviceId,
+  required DateTime sekarang,
+}) {
+  CatatanLogin? terbaru;
+  for (final c in catatan) {
+    if (!c.aktif || c.akunId != akunId || c.deviceId == deviceId) continue;
+    if (sekarang.difference(c.terakhirAktif) > batasKedaluwarsaLogin) continue;
+    if (terbaru == null || c.masukPada.isAfter(terbaru.masukPada)) terbaru = c;
+  }
+  return terbaru;
+}
+
+/// Pesan penolakan login SSO (v0.55.0): menyebut perangkat
+/// pemegang + sejak kapan, dan jalan keluarnya. Null =
+/// boleh masuk.
+String? alasanTolakMasukAkun(
+  List<CatatanLogin> catatan, {
+  required AkunKasir akun,
+  required String deviceId,
+  required DateTime sekarang,
+}) {
+  final pemegang = pemegangAkunDiPerangkatLain(catatan, akunId: akun.id, deviceId: deviceId, sekarang: sekarang);
+  if (pemegang == null) return null;
+  final sejak = pemegang.masukPada;
+  final jam = '${sejak.hour.toString().padLeft(2, '0')}:${sejak.minute.toString().padLeft(2, '0')}';
+  final hariSama = sejak.year == sekarang.year && sejak.month == sekarang.month && sejak.day == sekarang.day;
+  final sejakTeks = hariSama ? 'sejak jam $jam' : 'sejak ${sejak.day}/${sejak.month}/${sejak.year} jam $jam';
+  return 'Akun ${akun.nama} sedang masuk di ${pemegang.namaPerangkat} $sejakTeks. '
+      'Keluar dulu dari perangkat itu (Ganti Kasir), atau minta Owner mengeluarkannya dari Pengaturan → Perangkat & Log Masuk.';
+}
+
+/// Gabung catatan login lokal + salinan segar dari awan
+/// (v0.55.0, fungsi murni): gabungan per id; untuk id yang
+/// sama salinan yang DETAKNYA paling baru menang — catatan
+/// yang baru ditutup Owner di awan tidak hidup lagi oleh
+/// salinan aktif lama di perangkat ini, dan sebaliknya
+/// detak terbaru perangkat ini tidak mundur.
+List<CatatanLogin> gabungCatatanLogin(List<CatatanLogin> lokal, List<CatatanLogin> segar) {
+  final hasil = <String, CatatanLogin>{for (final c in lokal) c.id: c};
+  for (final s in segar) {
+    final lama = hasil[s.id];
+    if (lama == null) {
+      hasil[s.id] = s;
+    } else if (!lama.aktif && s.aktif) {
+      // Sudah tertutup di sini: tidak dibuka lagi oleh
+      // salinan aktif dari mana pun.
+      continue;
+    } else if (!s.aktif && lama.aktif) {
+      // Tertutup di awan (mis. dikeluarkan Owner): menang
+      // atas salinan aktif lokal.
+      hasil[s.id] = s;
+    } else if (s.terakhirAktif.isAfter(lama.terakhirAktif)) {
+      hasil[s.id] = s;
+    }
+  }
+  return hasil.values.toList()..sort((a, b) => b.masukPada.compareTo(a.masukPada));
+}
+
 // ---------- Sesi Kasir (Buka & Tutup Kasir, v0.15.0) ----------
 
 /// Satu sesi kasir: dibuka dengan modal awal, ditutup dengan
@@ -1537,6 +1681,8 @@ class SesiKasir {
     this.pengeluaranLaci,
     this.catatan = '',
     this.ditutupOleh,
+    this.perangkatBuka,
+    this.perangkatTutup,
   }) : id = id ?? 's${dibukaPada.microsecondsSinceEpoch}';
 
   final String id;
@@ -1564,6 +1710,13 @@ class SesiKasir {
   /// lama / ditutup otomatis.
   String? ditutupOleh;
 
+  /// Nama perangkat yang membuka / menutup sesi ini
+  /// (v0.55.0, multi device): jelas kasir dibuka dari
+  /// tablet mana dan ditutup dari HP mana. null = sesi
+  /// lama sebelum kolom ini ada.
+  String? perangkatBuka;
+  String? perangkatTutup;
+
   bool get terbuka => ditutupPada == null;
 
   /// Uang tunai yang SEHARUSNYA ada di laci saat tutup:
@@ -1586,6 +1739,8 @@ class SesiKasir {
         'pengeluaranLaci': pengeluaranLaci,
         'catatan': catatan,
         'ditutupOleh': ditutupOleh,
+        'perangkatBuka': perangkatBuka,
+        'perangkatTutup': perangkatTutup,
       };
 
   factory SesiKasir.fromJson(Map<String, dynamic> j) => SesiKasir(
@@ -1600,6 +1755,8 @@ class SesiKasir {
         pengeluaranLaci: (j['pengeluaranLaci'] as num?)?.toInt(),
         catatan: j['catatan'] as String? ?? '',
         ditutupOleh: j['ditutupOleh'] as String?,
+        perangkatBuka: j['perangkatBuka'] as String?,
+        perangkatTutup: j['perangkatTutup'] as String?,
       );
 }
 

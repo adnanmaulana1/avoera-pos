@@ -50,6 +50,7 @@ import 'screens/hpp_margin_screen.dart';
 import 'screens/pengunjung_screen.dart';
 import 'screens/sesi_kasir_screen.dart';
 import 'screens/login_kasir_screen.dart';
+import 'screens/perangkat_log_screen.dart';
 import 'screens/kelola_kasir_screen.dart';
 import 'masuk_awal.dart';
 import 'screens/masuk_awal_screen.dart';
@@ -63,6 +64,41 @@ import 'package:avoera_pos/ikon.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Pengaman halaman gagal tampil (v0.55.0, video uji
+  // 19 Des: halaman Produk kosong putih tanpa pesan):
+  // bila satu halaman gagal digambar, pengguna melihat
+  // pesan jelas + jalan keluar, bukan layar kosong yang
+  // dikira aplikasi macet. Sebab aslinya tetap tercatat
+  // di log untuk dibedah.
+  ErrorWidget.builder = (details) {
+    debugPrint('Halaman gagal tampil: ${details.exception}');
+    return Material(
+      color: AppColors.bg,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.xl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Ikon.warning_amber_outlined, size: 40, color: AppColors.warning),
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                'Halaman ini gagal tampil.',
+                textAlign: TextAlign.center,
+                style: AppText.subtitle.copyWith(color: AppColors.ink),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                'Data aman, tidak ada yang hilang. Pindah ke halaman lain, atau tutup lalu buka lagi aplikasinya. Bila terus terjadi, kabari pemilik.',
+                textAlign: TextAlign.center,
+                style: AppText.small.copyWith(color: AppColors.muted),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  };
   // Layar penuh dari ujung ke ujung, TAPI status bar & tombol navigasi
   // Android tetap terlihat. Isi aplikasi dijaga SafeArea di HomeShell
   // supaya tidak ada konten yang tertutup kedua bar itu.
@@ -301,6 +337,22 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// ditutup, dan transaksi yang dilayani.
   AkunKasir? _kasirLogin;
 
+  // ---------- SSO satu akun satu perangkat (v0.55.0) ----------
+  /// Catatan login semua perangkat (lokal + sinkron baris
+  /// 'loginPerangkat'): siapa sedang masuk di perangkat
+  /// mana, plus riwayatnya untuk halaman log Owner.
+  List<CatatanLogin> _loginPerangkat = [];
+
+  /// Identitas perangkat ini (id tetap per instalasi +
+  /// nama yang bisa diganti Owner di halaman log).
+  String _deviceId = '';
+  String _namaPerangkat = 'Perangkat ini';
+
+  /// Id catatan login milik jalan aplikasi ini (dibuat
+  /// saat login berhasil); dasar detak jantung + deteksi
+  /// dikeluarkan paksa Owner.
+  String? _catatanSayaId;
+
   // ---------- Role Owner/Kasir (v0.52.0) ----------
   /// Hak penuh: belum ada akun sama sekali (aplikasi terbuka
   /// persis seperti sebelum role ada — kafe pilot tidak
@@ -368,6 +420,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     'x:dapur': {},
     'x:pemasukan': {},
     'x:kasir': {},
+    'x:loginPerangkat': {},
   };
 
   /// Bendera benda tunggal data ekstra (v0.22.0): true berarti
@@ -468,6 +521,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   Future<void> _loadData() async {
     final data = await LocalStore.load();
+    final identitas = await LocalStore.loadIdentitasPerangkat();
+    _deviceId = identitas.deviceId;
+    _namaPerangkat = identitas.namaPerangkat;
     _desainStruk = await LocalStore.loadStruk();
     final draft = await LocalStore.loadDraftKasir();
     if (!mounted) return;
@@ -506,6 +562,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       _promos = data.promos;
       _sesi = data.sesi;
       _kasir = data.kasir;
+      _loginPerangkat = data.loginPerangkat;
       // Rapikan sesi ganda warisan versi lama (v0.46.0).
       if (_rapikanSesiGanda()) LocalStore.saveSesi(_sesi);
       _kitchen = data.dapur;
@@ -1589,24 +1646,39 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       modalAwal: modalAwal,
       namaKasir: _kasirLogin?.nama ?? namaKasir,
       kasirId: _kasirLogin?.id,
+      perangkatBuka: _namaPerangkat,
     );
     setState(() => _sesi = [s, ..._sesi]);
     LocalStore.saveSesi(_sesi);
     _extraBerubah();
   }
 
-  void _tutupSesi(SesiKasir s, int tunaiFisik, int pengeluaranLaci, String catatan) {
+  /// Tutup sesi (v0.55.0): dicari ULANG berdasarkan id di
+  /// daftar terbaru, bukan objek yang dipegang lembar
+  /// Tutup Kasir. Kejadian video 19 Des: sinkron mengganti
+  /// daftar sesi selagi lembar terbuka, penutupan mengubah
+  /// objek yatim, lembar sukses muncul tapi sesi tetap
+  /// terbuka. Mengembalikan true hanya bila sesi di
+  /// daftar benar-benar tertutup oleh panggilan ini;
+  /// false = sudah tertutup (mis. dari perangkat lain),
+  /// tidak ada yang diubah.
+  bool _tutupSesi(SesiKasir s, int tunaiFisik, int pengeluaranLaci, String catatan) {
+    final target = _sesi.where((x) => x.id == s.id).firstOrNull;
+    if (target == null || !target.terbuka) return false;
     setState(() {
-      s.ditutupPada = DateTime.now();
-      s.tunaiFisik = tunaiFisik;
-      s.pengeluaranLaci = pengeluaranLaci;
-      s.catatan = catatan;
+      target.ditutupPada = DateTime.now();
+      target.tunaiFisik = tunaiFisik;
+      target.pengeluaranLaci = pengeluaranLaci;
+      target.catatan = catatan;
       // Siapa yang menutup (v0.50.0): kasir yang sedang
       // login — boleh beda orang dari yang membuka.
-      s.ditutupOleh = _kasirLogin?.nama;
+      target.ditutupOleh = _kasirLogin?.nama;
+      // Dari perangkat mana ditutup (v0.55.0).
+      target.perangkatTutup = _namaPerangkat;
     });
     LocalStore.saveSesi(_sesi);
     _extraBerubah();
+    return true;
   }
 
   /// Satu cabang hanya boleh punya SATU sesi terbuka
@@ -1711,7 +1783,174 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     setState(() => k.peran = AkunKasir.peranOwner);
     LocalStore.saveKasir(_kasir);
     _extraBerubah();
+    // Jalan darurat tanpa Owner: tetap dicatat masuk
+    // (v0.55.0), tanpa penolakan SSO.
+    _catatMasuk(k);
     _kasirMasuk(k);
+  }
+
+  // ---------- SSO satu akun satu perangkat (v0.55.0) ----------
+
+  /// Buat catatan login aktif untuk [k] di perangkat ini
+  /// + jadwalkan sinkron. Catatan aktif lama akun yang
+  /// sama di perangkat ini ditutup dulu (masuk lagi
+  /// sesudah aplikasi ditutup paksa tidak menumpuk).
+  void _catatMasuk(AkunKasir k) {
+    final sekarang = DateTime.now();
+    for (final c in _loginPerangkat) {
+      if (c.aktif && c.akunId == k.id && c.deviceId == _deviceId) {
+        c.keluarPada = sekarang;
+        c.caraKeluar = 'sendiri';
+      }
+      // Catatan aktif kedaluwarsa (>24 jam tanpa detak)
+      // akun ini di perangkat lain ditandai selesai supaya
+      // log-nya jujur dan tidak menghalangi lagi.
+      if (c.aktif && c.akunId == k.id && c.deviceId != _deviceId && sekarang.difference(c.terakhirAktif) > batasKedaluwarsaLogin) {
+        c.keluarPada = c.terakhirAktif;
+        c.caraKeluar = 'kedaluwarsa';
+      }
+    }
+    final catatan = CatatanLogin(
+      akunId: k.id,
+      namaAkun: k.nama,
+      deviceId: _deviceId,
+      namaPerangkat: _namaPerangkat,
+      masukPada: sekarang,
+    );
+    _loginPerangkat = [catatan, ..._loginPerangkat];
+    _catatanSayaId = catatan.id;
+    LocalStore.saveLoginPerangkat(_loginPerangkat);
+    _extraBerubah();
+  }
+
+  /// Tutup catatan login jalan aplikasi ini (keluar akun /
+  /// Ganti Kasir / keluar usaha): akun bebas dipakai
+  /// perangkat lain begitu catatan ini tersinkron.
+  void _tutupCatatanSaya(String cara) {
+    final sekarang = DateTime.now();
+    var berubah = false;
+    for (final c in _loginPerangkat) {
+      if (c.aktif && (c.id == _catatanSayaId || (c.deviceId == _deviceId && c.akunId == _kasirLogin?.id))) {
+        c.keluarPada = sekarang;
+        c.caraKeluar = cara;
+        berubah = true;
+      }
+    }
+    _catatanSayaId = null;
+    if (berubah) {
+      LocalStore.saveLoginPerangkat(_loginPerangkat);
+      _extraBerubah();
+    }
+  }
+
+  /// Pemeriksaan SSO sebelum masuk (v0.55.0): tarik
+  /// catatan segar dari awan (batas singkat di sync.dart);
+  /// awan tak terjangkau → pakai catatan terakhir yang
+  /// diketahui perangkat ini. Akun dipegang perangkat
+  /// lain = ditolak dengan pesan jelas; bebas / dipegang
+  /// perangkat ini / kedaluwarsa = catatan dibuat, boleh
+  /// masuk. Penjualan perangkat yang sudah login tidak
+  /// pernah terblokir pemeriksaan ini.
+  Future<String?> _periksaMasukKasir(AkunKasir k) async {
+    if (_cloudAktif) {
+      final segar = await tarikCatatanLoginSegar(_settings);
+      if (segar != null && mounted) {
+        setState(() => _loginPerangkat = gabungCatatanLogin(_loginPerangkat, segar));
+        LocalStore.saveLoginPerangkat(_loginPerangkat);
+        // Salinan segar ikut masuk potret supaya tidak
+        // terlihat "kotor" dan ter-upsert ulang menimpa
+        // perubahan yang lebih baru (mis. keluar paksa
+        // Owner yang terjadi sesudah tarikan ini).
+        final snap = _ekstraSnapshot;
+        if (snap != null) {
+          _ekstraSnapshot = DataEkstra(
+            promos: snap.promos,
+            expenses: snap.expenses,
+            hutang: snap.hutang,
+            mutasi: snap.mutasi,
+            sesi: snap.sesi,
+            dapur: snap.dapur,
+            pemasukan: snap.pemasukan,
+            kasir: snap.kasir,
+            loginPerangkat: gabungCatatanLogin(snap.loginPerangkat, segar),
+            struk: snap.struk,
+            draft: snap.draft,
+          );
+          _simpanMetaSinkron();
+        }
+      }
+    }
+    final tolak = alasanTolakMasukAkun(_loginPerangkat, akun: k, deviceId: _deviceId, sekarang: DateTime.now());
+    if (tolak != null) return tolak;
+    _catatMasuk(k);
+    return null;
+  }
+
+  /// Keluarkan paksa satu catatan aktif (khusus Owner,
+  /// dari halaman log): akun bebas seketika; perangkat
+  /// korban keluar sendiri saat sinkron berikutnya.
+  void _keluarkanPaksa(CatatanLogin c) {
+    if (_kasirBiasa) return;
+    final target = _loginPerangkat.where((x) => x.id == c.id).firstOrNull;
+    if (target == null || !target.aktif) return;
+    setState(() {
+      target.keluarPada = DateTime.now();
+      target.caraKeluar = 'owner';
+    });
+    LocalStore.saveLoginPerangkat(_loginPerangkat);
+    _extraBerubah();
+  }
+
+  /// Ganti nama perangkat ini (halaman log Owner): nama
+  /// baru dipakai catatan login + sesi berikutnya, dan
+  /// catatan aktif perangkat ini ikut diperbarui.
+  void _gantiNamaPerangkat(String nama) {
+    setState(() => _namaPerangkat = nama);
+    LocalStore.saveNamaPerangkat(nama);
+    var berubah = false;
+    for (final c in _loginPerangkat) {
+      if (c.aktif && c.deviceId == _deviceId && c.namaPerangkat != nama) {
+        c.namaPerangkat = nama;
+        berubah = true;
+      }
+    }
+    if (berubah) {
+      LocalStore.saveLoginPerangkat(_loginPerangkat);
+      _extraBerubah();
+    }
+  }
+
+  /// Detak jantung catatan login (v0.55.0): terakhirAktif
+  /// diperbarui mengikuti sinkron, dihemat hanya bila
+  /// sudah >5 menit supaya baris tidak dibanjiri upsert.
+  /// Dipanggil di awal _syncNow sebelum potret diambil,
+  /// jadi detak ikut terkirim pada sinkron yang sama.
+  void _detakJantungLogin() {
+    if (_kasirLogin == null || _catatanSayaId == null) return;
+    final saya = _loginPerangkat.where((c) => c.id == _catatanSayaId).firstOrNull;
+    if (saya == null || !saya.aktif) return;
+    final sekarang = DateTime.now();
+    if (sekarang.difference(saya.terakhirAktif) <= const Duration(minutes: 5)) return;
+    saya.terakhirAktif = sekarang;
+    saya.namaPerangkat = _namaPerangkat;
+    LocalStore.saveLoginPerangkat(_loginPerangkat);
+  }
+
+  /// Buka Perangkat & Log Masuk (khusus Owner, v0.55.0).
+  void _openPerangkatLog() {
+    if (_kasirBiasa) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PerangkatLogScreen(
+          catatan: _loginPerangkat,
+          deviceId: _deviceId,
+          namaPerangkat: _namaPerangkat,
+          akunLoginId: _kasirLogin?.id,
+          onKeluarkan: _keluarkanPaksa,
+          onGantiNamaPerangkat: _gantiNamaPerangkat,
+        ),
+      ),
+    );
   }
 
   /// Ganti Kasir (drawer/sidebar): kembali ke layar login
@@ -1719,6 +1958,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// jalan, kasir berikutnya yang memegangnya. Pengingat
   /// tutup kasir boleh tampil lagi untuk kasir yang baru.
   void _gantiKasir() {
+    // Keluar akun membebaskan akun untuk perangkat lain
+    // (v0.55.0): catatan ditutup + disinkronkan.
+    _tutupCatatanSaya('sendiri');
     setState(() {
       _kasirLogin = null;
       _pengingatSudahTampil = false;
@@ -1763,7 +2005,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _kasir.removeWhere((x) => x.id == k.id);
     // Yang dihapus sedang login di perangkat ini → keluar
     // ke layar login (atau tanpa login bila daftar kosong).
-    if (_kasirLogin?.id == k.id) _kasirLogin = null;
+    if (_kasirLogin?.id == k.id) {
+      _tutupCatatanSaya('sendiri');
+      _kasirLogin = null;
+    }
     _kasirBerubah();
   }
 
@@ -2022,6 +2267,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _sesi = [];
     _kasir = [];
     _kasirLogin = null;
+    _loginPerangkat = [];
+    _catatanSayaId = null;
     _kitchen = [];
     _cart.clear();
     _draftJenis = 'Dine-in';
@@ -2174,6 +2421,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     LocalStore.saveSettings(_settings);
     LocalStore.saveKasir(_kasir);
     _aturTimerSinkron();
+    // Owner pertama langsung tercatat masuk di perangkat
+    // ini (v0.55.0) — ikut unggahan pertama di bawah.
+    _catatMasuk(owner);
     // Unggah pertama: pengaturan + cabang + akun Owner.
     // Gagal pun tidak mengunci — data aman lokal dan sinkron
     // berikutnya mencoba lagi.
@@ -2198,6 +2448,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         await Future.delayed(const Duration(milliseconds: 100));
         tunggu++;
       }
+      // Bebaskan akun dari perangkat ini dulu (v0.55.0)
+      // supaya tidak nyangkut aktif di log sesudah keluar.
+      _tutupCatatanSaya('sendiri');
+      if (_cloudAktif) await _syncNow(diam: true);
       final modeTema = _settings.modeTema;
       final warnaTema = _settings.warnaTema;
       final foto = _settings.businessPhotoPath;
@@ -2648,6 +2902,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       dapur: _kitchen,
       pemasukan: _pemasukan,
       kasir: _kasir,
+      loginPerangkat: _loginPerangkat,
       struk: _desainStruk,
       draft: _draftSekarang,
     );
@@ -2697,6 +2952,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // penanda prosesnya sudah cukup dari putaran ikon awan /
     // indikator tarik-untuk-segar. Toast hanya untuk HASIL akhir.
     try {
+      _detakJantungLogin();
       final genAwal = _generasiData;
       final hasil = await _sinkronDenganBatasWaktu(perbaruiSemua: perbaruiSemua, tarikDulu: tarikDulu);
       if (!mounted) return false;
@@ -2793,6 +3049,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           _kitchen = ex.dapur;
           _pemasukan = ex.pemasukan;
           _kasir = ex.kasir;
+          _loginPerangkat = ex.loginPerangkat;
           // Akun yang sedang login bisa saja dihapus atau
           // diturunkan perannya dari perangkat lain lalu
           // sinkron masuk (v0.52.0): segarkan dari daftar
@@ -2854,6 +3111,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         LocalStore.saveSesi(_sesi);
         LocalStore.savePemasukan(_pemasukan);
         LocalStore.saveKasir(_kasir);
+        LocalStore.saveLoginPerangkat(_loginPerangkat);
         LocalStore.saveStruk(_desainStruk);
         _tulisDraft();
         // Bagian ekstra terkirim utuh → perubahan lokal untuk
@@ -2869,6 +3127,33 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           // (tutup kasir, edit pengeluaran) tidak terdeteksi
           // kotor dan ditimpa salinan lama server.
           _ekstraSnapshot = potretEkstra(hasil.extras!);
+        }
+      }
+      // Dikeluarkan paksa Owner / kedaluwarsa lalu akun
+      // dipakai perangkat lain (v0.55.0): perangkat ini
+      // keluar akun sendiri dengan pesan jelas. Keranjang
+      // TIDAK dibersihkan — penjualan yang sedang berjalan
+      // tidak dibatalkan, kasir berikutnya tinggal login.
+      if (_kasirLogin != null && _catatanSayaId != null) {
+        final saya = _loginPerangkat.where((c) => c.id == _catatanSayaId).firstOrNull;
+        if (saya != null && !saya.aktif && (saya.caraKeluar == 'owner' || saya.caraKeluar == 'kedaluwarsa')) {
+          final nama = _kasirLogin!.nama;
+          setState(() {
+            _kasirLogin = null;
+            _catatanSayaId = null;
+            _pengingatSudahTampil = false;
+          });
+          if (mounted) {
+            tampilToast(
+              context,
+              saya.caraKeluar == 'owner'
+                  ? 'Akun $nama dikeluarkan oleh Owner dari perangkat lain. Silakan login lagi bila masih bertugas.'
+                  : 'Akun $nama sudah dipakai di perangkat lain. Silakan login lagi bila masih bertugas.',
+              icon: Ikon.logout,
+              warna: AppColors.warning,
+              durasi: const Duration(seconds: 6),
+            );
+          }
         }
       }
       // Rapikan sesi ganda hasil gabungan (v0.46.0): dua
@@ -3328,6 +3613,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onLogin: _kasirMasuk,
         pinPemilikHash: _settings.pinHash,
         onJadikanOwner: _jadikanOwner,
+        periksaMasuk: _periksaMasukKasir,
       );
     }
     final screens = <Widget>[
@@ -3501,6 +3787,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onHapusSemuaMenu: _hapusSemuaMenu,
         jumlahKasir: _kasir.length,
         onOpenKelolaKasir: _openKelolaKasir,
+        jumlahPerangkatAktif: _loginPerangkat.where((c) => c.aktif).length,
+        onOpenPerangkatLog: _openPerangkatLog,
         kodeUsaha: _settings.businessKey,
         onOpenTambahPerangkat: _settings.businessKey.isEmpty ? null : _openTambahPerangkat,
         onKeluarUsaha: _keluarUsaha,

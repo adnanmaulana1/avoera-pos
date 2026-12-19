@@ -58,6 +58,8 @@ class PengaturanScreen extends StatelessWidget {
     this.kodeUsaha = '',
     this.onOpenTambahPerangkat,
     this.onKeluarUsaha,
+    this.jumlahPerangkatAktif = 0,
+    this.onOpenPerangkatLog,
   });
 
   final String businessName;
@@ -165,6 +167,12 @@ class PengaturanScreen extends StatelessWidget {
   /// Mengembalikan null bila berhasil, atau pesan galat.
   /// Null = baris tidak tampil.
   final Future<String?> Function()? onKeluarUsaha;
+
+  /// Perangkat & Log Masuk (v0.55.0, khusus Owner): jumlah
+  /// akun yang sedang masuk + pintu halaman log-nya.
+  /// Null callback = baris tidak tampil.
+  final int jumlahPerangkatAktif;
+  final VoidCallback? onOpenPerangkatLog;
 
   @override
   Widget build(BuildContext context) {
@@ -317,6 +325,15 @@ class PengaturanScreen extends StatelessWidget {
                   label: 'Kelola Kasir',
                   value: jumlahKasir == 0 ? 'Belum ada — login mati' : '$jumlahKasir kasir',
                   onTap: onOpenKelolaKasir!,
+                ),
+              ],
+              if (onOpenPerangkatLog != null) ...[
+                const Divider(height: 1, indent: 68),
+                _SettingRow(
+                  icon: Ikon.smartphone,
+                  label: 'Perangkat & Log Masuk',
+                  value: jumlahPerangkatAktif == 0 ? 'Tidak ada yang masuk' : '$jumlahPerangkatAktif akun masuk',
+                  onTap: onOpenPerangkatLog!,
                 ),
               ],
             ],

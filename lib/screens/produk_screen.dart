@@ -426,6 +426,11 @@ class _ProdukScreenState extends State<ProdukScreen> {
             SliverPersistentHeader(
               pinned: true,
               delegate: _KepalaProdukDelegate(
+                // Skala huruf besar (aksesibilitas tablet)
+                // membuat isi kepala lebih tinggi dari 136 —
+                // tanpa ini kolomnya meluap (overflow) dan
+                // kepala tampak rusak/kosong (v0.55.0).
+                skalaHuruf: MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6),
                 subjudul: '${widget.menus.length} produk · ${widget.branchName}',
                 cariCtrl: _cariCtrl,
                 fokusCari: _fokusCari,
@@ -657,6 +662,7 @@ class _ProdukScreenState extends State<ProdukScreen> {
 /// sebanding jarak gulir, bukan berubah seketika.
 class _KepalaProdukDelegate extends SliverPersistentHeaderDelegate {
   _KepalaProdukDelegate({
+    this.skalaHuruf = 1,
     required this.subjudul,
     required this.cariCtrl,
     required this.fokusCari,
@@ -665,6 +671,7 @@ class _KepalaProdukDelegate extends SliverPersistentHeaderDelegate {
     required this.trailing,
   });
 
+  final double skalaHuruf;
   final String subjudul;
   final TextEditingController cariCtrl;
   final FocusNode fokusCari;
@@ -676,11 +683,12 @@ class _KepalaProdukDelegate extends SliverPersistentHeaderDelegate {
   // 136 = isi terukur 124 (judul+subjudul+kolom cari) + sisa 12.
   // Dulu 168: ruang kosong 44 di bawah kolom cari membuat jarak
   // ke pill kategori terasa jauh (keluhan Adnan 2026-11-20,
-  // terukur 48.5 → sesudah rapat ±12).
-  double get maxExtent => 136;
+  // terukur 48.5 → sesudah rapat ±12). Skala huruf besar
+  // menaikkan tingginya sebanding (v0.55.0).
+  double get maxExtent => 136 * skalaHuruf;
 
   @override
-  double get minExtent => 58;
+  double get minExtent => 58 * skalaHuruf;
 
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
@@ -758,7 +766,7 @@ class _KepalaProdukDelegate extends SliverPersistentHeaderDelegate {
   }
 
   @override
-  bool shouldRebuild(covariant _KepalaProdukDelegate oldDelegate) => oldDelegate.subjudul != subjudul;
+  bool shouldRebuild(covariant _KepalaProdukDelegate oldDelegate) => oldDelegate.subjudul != subjudul || oldDelegate.skalaHuruf != skalaHuruf;
 }
 
 /// Kepala lengket setinggi tetap (untuk pill kategori).

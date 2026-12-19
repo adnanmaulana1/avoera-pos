@@ -110,6 +110,16 @@ void main() {
     await _muatFont();
   });
 
+  // Pemeriksaan SSO (v0.55.0) tidak menyentuh jaringan di
+  // tes lama: awan dianggap tak terjangkau, login memakai
+  // catatan lokal (kosong = bebas).
+  setUp(() {
+    jahitanTarikCatatanLogin = (_) async => null;
+  });
+  tearDown(() {
+    jahitanTarikCatatanLogin = null;
+  });
+
   // ---------- Model & aturan murni ----------
 
   test('JSON akun lama tanpa peran = kasir; peran round-trip', () {
@@ -303,7 +313,7 @@ void main() {
     expect(find.text('Kelola Kasir'), findsNothing);
     expect(find.text('Biaya Layanan'), findsNothing);
     expect(find.text('Struk & Printer'), findsNothing);
-    expect(find.textContaining('Versi 0.54.0'), findsOneWidget);
+    expect(find.textContaining('Versi 0.55.0'), findsOneWidget);
 
     // Warna Tema benar-benar bisa dibuka kasir.
     await tester.tap(find.text('Warna Tema'));

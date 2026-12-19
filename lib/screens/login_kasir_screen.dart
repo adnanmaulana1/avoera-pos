@@ -26,6 +26,7 @@ class LoginKasirScreen extends StatefulWidget {
     required this.onLogin,
     this.pinPemilikHash = '',
     this.onJadikanOwner,
+    this.periksaMasuk,
   });
 
   final List<AkunKasir> kasir;
@@ -40,6 +41,13 @@ class LoginKasirScreen extends StatefulWidget {
   /// terbukti untuk menaikkan akun terpilih jadi Owner.
   final ValueChanged<AkunKasir>? onJadikanOwner;
 
+  /// Pemeriksaan satu akun satu perangkat (v0.55.0):
+  /// dipanggil sesudah PIN benar, sebelum masuk.
+  /// Mengembalikan pesan penolakan (akun sedang masuk di
+  /// perangkat lain) atau null bila boleh masuk. Null
+  /// callback = tanpa pemeriksaan (perilaku lama).
+  final Future<String?> Function(AkunKasir akun)? periksaMasuk;
+
   @override
   State<LoginKasirScreen> createState() => _LoginKasirScreenState();
 }
@@ -48,6 +56,11 @@ class _LoginKasirScreenState extends State<LoginKasirScreen> with SingleTickerPr
   AkunKasir? _terpilih;
   String _input = '';
   String? _error;
+
+  /// Sedang memeriksa catatan login di awan (v0.55.0):
+  /// papan angka dikunci sebentar, titik PIN diganti
+  /// keterangan memeriksa.
+  bool _memeriksa = false;
 
   /// Mode menetapkan Owner (pengaman tanpa Owner): kartu
   /// yang diketuk dipilih untuk dinaikkan, PIN-nya yang
@@ -88,7 +101,7 @@ class _LoginKasirScreenState extends State<LoginKasirScreen> with SingleTickerPr
 
   void _tekan(String d) {
     final k = _terpilih;
-    if (k == null || _input.length >= 4) return;
+    if (k == null || _input.length >= 4 || _memeriksa) return;
     HapticFeedback.selectionClick();
     final baru = _input + d;
     if (baru.length == 4) {
@@ -101,7 +114,33 @@ class _LoginKasirScreenState extends State<LoginKasirScreen> with SingleTickerPr
           return;
         }
       } else if (hash == k.pinHash) {
-        widget.onLogin(k);
+        final periksa = widget.periksaMasuk;
+        if (periksa == null) {
+          widget.onLogin(k);
+          return;
+        }
+        // PIN benar → periksa satu akun satu perangkat
+        // dulu (v0.55.0). Ditolak = tetap di layar PIN
+        // dengan pesan jelas menyebut perangkat pemegang.
+        setState(() {
+          _input = baru;
+          _memeriksa = true;
+          _error = null;
+        });
+        periksa(k).then((tolak) {
+          if (!mounted) return;
+          if (tolak == null) {
+            widget.onLogin(k);
+          } else {
+            HapticFeedback.mediumImpact();
+            _goyang.forward(from: 0);
+            setState(() {
+              _memeriksa = false;
+              _input = '';
+              _error = tolak;
+            });
+          }
+        });
         return;
       }
       // PIN penuh tapi salah: getar, titik digoyang & memerah,
@@ -372,7 +411,7 @@ class _LoginKasirScreenState extends State<LoginKasirScreen> with SingleTickerPr
         ),
         const SizedBox(height: AppSpacing.md),
         Text(
-          _error ?? 'PIN 4 angka',
+          _memeriksa ? 'Memeriksa perangkat…' : (_error ?? 'PIN 4 angka'),
           textAlign: TextAlign.center,
           style: AppText.small.copyWith(
             color: gagal ? AppColors.danger : AppColors.muted,

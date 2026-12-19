@@ -65,7 +65,7 @@ void main() {
           nama = n;
           modal = m;
         },
-        onTutup: (_, __, ___, ____) {},
+        onTutup: (_, __, ___, ____) => true,
       ),
     ));
     await tester.pumpAndSettle();
