@@ -268,7 +268,10 @@ class _KasScreenState extends State<KasScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(e.keterangan.isEmpty ? e.kategori : e.keterangan, style: AppText.body.copyWith(fontWeight: FontWeight.w600, color: AppColors.ink)),
-                  Text('${e.kategori} · ${labelTgl(e.tanggal)}', style: AppText.caption.copyWith(color: AppColors.muted)),
+                  Text(
+                    [e.kategori, labelTgl(e.tanggal), if (e.dicatatOleh.isNotEmpty) 'dicatat ${e.dicatatOleh}'].join(' · '),
+                    style: AppText.caption.copyWith(color: AppColors.muted),
+                  ),
                 ],
               ),
             ),
@@ -292,6 +295,152 @@ class _KasScreenState extends State<KasScreen> {
 
   Widget _pemisahStat() {
     return Container(width: 1, height: 40, color: AppColors.border, margin: const EdgeInsets.symmetric(horizontal: AppSpacing.md));
+  }
+}
+
+
+/// Halaman Pengeluaran (v0.57.0, permintaan Adnan): kasir
+/// bisa mencatat pengeluaran sendiri (mis. beli bahan
+/// mendadak pakai uang laci) tanpa membuka halaman Kas
+/// penuh — pemasukan dan ekspor tetap khusus Owner di
+/// Pemasukan & Pengeluaran. Daftar dibaca lewat [ambilExpenses]
+/// supaya selalu yang terbaru sesudah tambah/edit/hapus.
+class PengeluaranScreen extends StatefulWidget {
+  const PengeluaranScreen({
+    super.key,
+    required this.ambilExpenses,
+    required this.branchId,
+    required this.branchName,
+    required this.onAddExpense,
+    required this.onEditExpense,
+    required this.onDeleteExpense,
+  });
+
+  final List<Pengeluaran> Function() ambilExpenses;
+  final String branchId;
+  final String branchName;
+  final void Function(Pengeluaran) onAddExpense;
+  final void Function(Pengeluaran) onEditExpense;
+  final void Function(Pengeluaran) onDeleteExpense;
+
+  @override
+  State<PengeluaranScreen> createState() => _PengeluaranScreenState();
+}
+
+class _PengeluaranScreenState extends State<PengeluaranScreen> {
+  RentangPeriode _rentang = rentangBulanIni();
+
+  bool _diCabang(String b) => b.isEmpty || b == widget.branchId;
+  bool _diRentang(DateTime t) {
+    final awal = DateTime(_rentang.dari.year, _rentang.dari.month, _rentang.dari.day);
+    final akhir = DateTime(_rentang.sampai.year, _rentang.sampai.month, _rentang.sampai.day).add(const Duration(days: 1));
+    return !t.isBefore(awal) && t.isBefore(akhir);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final semua = widget.ambilExpenses().where((e) => _diCabang(e.branchId) && _diRentang(e.tanggal)).toList()
+      ..sort((a, b) => b.tanggal.compareTo(a.tanggal));
+    final bahan = semua.where((e) => e.kelompok == 'bahan').toList();
+    final ops = semua.where((e) => e.kelompok != 'bahan').toList();
+    final totalBahan = bahan.fold<int>(0, (a, e) => a + e.jumlah);
+    final totalOps = ops.fold<int>(0, (a, e) => a + e.jumlah);
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Pengeluaran')),
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, paddingBawahAman(context)),
+        children: [
+          PemilihPeriode(onChanged: (r) => setState(() => _rentang = r)),
+          const SizedBox(height: AppSpacing.lg),
+          KartuHero(
+            label: 'Pengeluaran periode ini — ${widget.branchName}',
+            nilai: rupiah(totalBahan + totalOps),
+            keterangan: 'Bahan baku ${rupiah(totalBahan)} · Operasional ${rupiah(totalOps)}',
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          const JudulSeksi(ikon: Ikon.shopping_bag_outlined, teks: 'Pengeluaran Bahan Baku (HPP)'),
+          const SizedBox(height: AppSpacing.md),
+          _daftar(bahan, 'Belum ada pengeluaran bahan baku pada periode ini.'),
+          const SizedBox(height: AppSpacing.md),
+          PrimaryButton(
+            label: 'Tambah Pengeluaran Bahan',
+            icon: Ikon.add,
+            onPressed: () async {
+              await showPengeluaranSheet(context, branchId: widget.branchId, kelompokAwal: 'bahan', onSimpan: widget.onAddExpense);
+              if (mounted) setState(() {});
+            },
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          const JudulSeksi(ikon: Ikon.storefront_outlined, teks: 'Pengeluaran Operasional'),
+          const SizedBox(height: AppSpacing.md),
+          _daftar(ops, 'Belum ada pengeluaran operasional pada periode ini.'),
+          const SizedBox(height: AppSpacing.md),
+          PrimaryButton(
+            label: 'Tambah Pengeluaran Operasional',
+            icon: Ikon.add,
+            onPressed: () async {
+              await showPengeluaranSheet(context, branchId: widget.branchId, kelompokAwal: 'operasional', onSimpan: widget.onAddExpense);
+              if (mounted) setState(() {});
+            },
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Text(
+            'Catatan: pengeluaran yang dicatat di sini ikut mengurangi uang yang seharusnya di laci saat Tutup Kasir dan tampil di laporan Owner. Nama pencatatnya ikut tercatat.',
+            style: AppText.caption.copyWith(color: AppColors.muted),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _daftar(List<Pengeluaran> list, String kosong) {
+    return AppCard(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.xs),
+      child: Column(
+        children: [
+          if (list.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+              child: Text(kosong, style: AppText.body.copyWith(color: AppColors.muted)),
+            )
+          else
+            for (var i = 0; i < list.length; i++) ...[
+              if (i > 0) const GarisTipis(),
+              _baris(list[i]),
+            ],
+        ],
+      ),
+    );
+  }
+
+  Widget _baris(Pengeluaran e) {
+    return InkWell(
+      onTap: () async {
+        await showPengeluaranSheet(context, awal: e, branchId: widget.branchId, onSimpan: widget.onEditExpense, onHapus: widget.onDeleteExpense);
+        if (mounted) setState(() {});
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(e.keterangan.isEmpty ? e.kategori : e.keterangan, style: AppText.body.copyWith(fontWeight: FontWeight.w600, color: AppColors.ink)),
+                  Text(
+                    [e.kategori, labelTgl(e.tanggal), if (e.dicatatOleh.isNotEmpty) 'dicatat ${e.dicatatOleh}'].join(' · '),
+                    style: AppText.caption.copyWith(color: AppColors.muted),
+                  ),
+                ],
+              ),
+            ),
+            Text(rupiah(e.jumlah), style: AppText.body.copyWith(fontWeight: FontWeight.w700, color: AppColors.ink)),
+          ],
+        ),
+      ),
+    );
   }
 }
 

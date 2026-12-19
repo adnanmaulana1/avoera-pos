@@ -7,13 +7,13 @@ import 'package:avoera_pos/ikon.dart';
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.56.0';
+const appVersion = '0.57.0';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 103;
+const appBuild = 104;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -1954,6 +1954,7 @@ class Pengeluaran {
     required this.jumlah,
     this.branchId = '',
     this.kelompok = 'operasional',
+    this.dicatatOleh = '',
   }) : id = id ?? 'p${DateTime.now().microsecondsSinceEpoch}';
 
   final String id;
@@ -1969,7 +1970,15 @@ class Pengeluaran {
   /// (ikut HPP), 'operasional' = biaya jalan usaha.
   final String kelompok;
 
-  Pengeluaran salin({DateTime? tanggal, String? kategori, String? keterangan, int? jumlah, String? branchId, String? kelompok}) => Pengeluaran(
+  /// Nama akun yang mencatat pengeluaran ini (v0.57.0,
+  /// kasir kini bisa mencatat pengeluaran sendiri) —
+  /// dicap shell dari akun yang sedang login, ikut sinkron,
+  /// tampil di daftar. Kosong = catatan lama sebelum
+  /// v0.57.0 / tanpa akun. Edit TIDAK mengganti pencatat
+  /// asal supaya jejaknya tidak hilang.
+  final String dicatatOleh;
+
+  Pengeluaran salin({DateTime? tanggal, String? kategori, String? keterangan, int? jumlah, String? branchId, String? kelompok, String? dicatatOleh}) => Pengeluaran(
         id: id,
         tanggal: tanggal ?? this.tanggal,
         kategori: kategori ?? this.kategori,
@@ -1977,6 +1986,7 @@ class Pengeluaran {
         jumlah: jumlah ?? this.jumlah,
         branchId: branchId ?? this.branchId,
         kelompok: kelompok ?? this.kelompok,
+        dicatatOleh: dicatatOleh ?? this.dicatatOleh,
       );
 
   Map<String, dynamic> toJson() => {
@@ -1987,6 +1997,7 @@ class Pengeluaran {
         'jumlah': jumlah,
         'branchId': branchId,
         'kelompok': kelompok,
+        'dicatatOleh': dicatatOleh,
       };
 
   factory Pengeluaran.fromJson(Map<String, dynamic> j) => Pengeluaran(
@@ -1997,6 +2008,7 @@ class Pengeluaran {
         jumlah: (j['jumlah'] as num?)?.toInt() ?? 0,
         branchId: j['branchId'] as String? ?? '',
         kelompok: j['kelompok'] as String? ?? kelompokPengeluaranLama(j['kategori'] as String? ?? ''),
+        dicatatOleh: j['dicatatOleh'] as String? ?? '',
       );
 }
 

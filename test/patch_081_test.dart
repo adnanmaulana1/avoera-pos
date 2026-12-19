@@ -176,7 +176,7 @@ void main() {
       // yang sama (judul, kepala tabel, catatan) + tombol ekspor.
       expect(find.byType(PratinjauLaporanScreen), findsOneWidget);
       expect(find.byType(BottomSheet), findsNothing, reason: 'Tidak boleh lagi lembar bagikan langsung');
-      expect(find.text('Riwayat Transaksi'), findsWidgets, reason: 'Judul laporan tampil di pratinjau');
+      expect(find.text('Laporan Penjualan'), findsWidgets, reason: 'Judul laporan tampil di pratinjau');
       expect(find.text('Tanggal'), findsOneWidget, reason: 'Kepala tabel tampil di pratinjau');
       expect(find.widgetWithText(PrimaryButton, 'Bagikan PDF'), findsOneWidget);
       expect(find.text('Simpan PDF'), findsOneWidget);

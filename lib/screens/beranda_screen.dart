@@ -29,6 +29,7 @@ class BerandaScreen extends StatefulWidget {
     required this.onSwitchBranch,
     required this.onOpenNotices,
     required this.onOpenRiwayat,
+    this.onOpenPengeluaran,
     this.infoUpdate,
     this.onTapUpdate,
     this.aksesPenuh = true,
@@ -53,6 +54,11 @@ class BerandaScreen extends StatefulWidget {
   final ValueChanged<Branch> onSwitchBranch;
   final VoidCallback onOpenNotices;
   final VoidCallback onOpenRiwayat;
+
+  /// Pengeluaran (v0.57.0): ubin jalan pintas untuk semua
+  /// role — kasir boleh mencatat pengeluaran sendiri.
+  /// Null = ubin tidak tampil (konstruksi lama di tes).
+  final VoidCallback? onOpenPengeluaran;
 
   /// Pembaruan aplikasi yang tersedia (dari cek versi server).
   /// Null = tidak ada banner. Ketuk banner → alur unduh+pasang
@@ -119,6 +125,7 @@ class _BerandaScreenState extends State<BerandaScreen> {
       (Ikon.inventory_2_outlined, 'Produk', () => widget.onNavigate(2)),
       if (widget.aksesPenuh) (Ikon.bar_chart_outlined, 'Laporan', () => widget.onNavigate(4)),
       (Ikon.inventory_outlined, 'Stok Bahan', () => widget.onNavigate(5)),
+      if (widget.onOpenPengeluaran != null) (Ikon.account_balance_wallet_outlined, 'Pengeluaran', widget.onOpenPengeluaran!),
       (Ikon.settings_outlined, 'Pengaturan', () => widget.onNavigate(6)),
       if (widget.aksesPenuh) (Ikon.fact_check_outlined, 'Atur Stok', widget.onManageIngredients),
     ];

@@ -65,7 +65,7 @@ class LaporanScreen extends StatelessWidget {
     // ubin pudar. Mata langsung tahu mana yang inti.
     final kelompok = <(String, int, List<(IconData, String, String, VoidCallback?)>)>[
       ('Penjualan & Keuangan', 0, [
-        (Ikon.receipt_long_outlined, 'Laporan Transaksi', 'Semua pembayaran tercatat, bisa disaring per periode.', onOpenRiwayat),
+        (Ikon.receipt_long_outlined, 'Laporan Penjualan', 'Semua penjualan tercatat, bisa disaring per periode.', onOpenRiwayat),
         (Ikon.calendar_month_outlined, 'Laporan Bulanan', 'Total penjualan 6 bulan terakhir + hari terbaik.', onOpenBulanan),
         (Ikon.account_balance_outlined, 'Laporan Pajak', 'Pajak & biaya layanan yang terkumpul per bulan.', onOpenPajak),
         (Ikon.trending_up_outlined, 'Laporan Laba Rugi', 'Pendapatan, HPP, biaya operasional & laba bersih per periode.', onOpenLabaRugi),

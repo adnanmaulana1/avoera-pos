@@ -313,7 +313,7 @@ void main() {
     expect(find.text('Kelola Kasir'), findsNothing);
     expect(find.text('Biaya Layanan'), findsNothing);
     expect(find.text('Struk & Printer'), findsNothing);
-    expect(find.textContaining('Versi 0.56.0'), findsOneWidget);
+    expect(find.textContaining('Versi 0.57.0'), findsOneWidget);
 
     // Warna Tema benar-benar bisa dibuka kasir.
     await tester.tap(find.text('Warna Tema'));
@@ -342,7 +342,7 @@ void main() {
 
     await tester.tap(find.text('Transaksi').first);
     await tester.pumpAndSettle();
-    expect(find.text('Riwayat Transaksi'), findsOneWidget);
+    expect(find.text('Laporan Penjualan'), findsOneWidget);
     expect(find.byTooltip('Bagikan / ekspor'), findsNothing, reason: 'ekspor riwayat khusus Owner');
 
     await tester.tap(find.textContaining('A-9001'));
@@ -367,7 +367,7 @@ void main() {
     await tester.enterText(kolomPin, '1111');
     await tester.tap(find.text('Lanjutkan'));
     await tester.pumpAndSettle();
-    expect(find.text('Riwayat Transaksi'), findsOneWidget);
+    expect(find.text('Laporan Penjualan'), findsOneWidget);
     expect((await _txTersimpan()).first['status'], 'Batal');
     await tester.pump(const Duration(seconds: 5));
   });
@@ -388,7 +388,7 @@ void main() {
     await tester.tap(find.text('Ya, Refund'));
     await tester.pumpAndSettle();
     expect(find.text('PIN Owner'), findsNothing);
-    expect(find.text('Riwayat Transaksi'), findsOneWidget);
+    expect(find.text('Laporan Penjualan'), findsOneWidget);
     expect((await _txTersimpan()).last['status'], 'Refund');
     await tester.pump(const Duration(seconds: 5));
   });

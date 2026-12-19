@@ -1440,38 +1440,71 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       );
   }
 
+  /// Halaman Pengeluaran (v0.57.0): kasir boleh mencatat
+  /// pengeluaran sendiri tanpa membuka Kas penuh —
+  /// pemasukan tetap khusus Owner lewat _openKas.
+  void _openPengeluaran() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PengeluaranScreen(
+          ambilExpenses: () => _expenses,
+          branchId: _settings.activeBranchId,
+          branchName: _settings.activeBranch.name,
+          onAddExpense: _addExpense,
+          onEditExpense: _editExpense,
+          onDeleteExpense: _deleteExpense,
+        ),
+      ),
+    );
+  }
+
+  // Daftar pemasukan/pengeluaran dimutasi DI TEMPAT (objek
+  // daftarnya tidak diganti) supaya halaman Kas/Pengeluaran
+  // yang sedang terbuka membaca isi terbaru sesudah
+  // tambah/edit/hapus — kelas bug yang sama dengan daftar
+  // kasir di v0.56.0.
   void _addPemasukan(Pemasukan p) {
-    setState(() => _pemasukan = [p, ..._pemasukan]);
+    setState(() => _pemasukan.insert(0, p));
     LocalStore.savePemasukan(_pemasukan);
     _extraBerubah();
   }
 
   void _editPemasukan(Pemasukan p) {
-    setState(() => _pemasukan = [for (final x in _pemasukan) x.id == p.id ? p : x]);
+    setState(() {
+      final i = _pemasukan.indexWhere((x) => x.id == p.id);
+      if (i >= 0) _pemasukan[i] = p;
+    });
     LocalStore.savePemasukan(_pemasukan);
     _extraBerubah();
   }
 
   void _deletePemasukan(Pemasukan p) {
-    setState(() => _pemasukan = _pemasukan.where((x) => x.id != p.id).toList());
+    setState(() => _pemasukan.removeWhere((x) => x.id == p.id));
     LocalStore.savePemasukan(_pemasukan);
     _extraBerubah();
   }
 
   void _addExpense(Pengeluaran e) {
-    setState(() => _expenses = [e, ..._expenses]);
+    // Cap pencatat dari akun yang sedang login (v0.57.0).
+    final tercatat = e.dicatatOleh.isEmpty ? e.salin(dicatatOleh: _kasirLogin?.nama ?? '') : e;
+    setState(() => _expenses.insert(0, tercatat));
     LocalStore.saveExpenses(_expenses);
     _extraBerubah();
   }
 
   void _editExpense(Pengeluaran e) {
-    setState(() => _expenses = [for (final x in _expenses) x.id == e.id ? e : x]);
+    setState(() {
+      final i = _expenses.indexWhere((x) => x.id == e.id);
+      // Pencatat asal tidak diganti edit (v0.57.0) — diambil
+      // dari daftar terbaru, bukan dari lembar yang mungkin basi.
+      if (i >= 0) _expenses[i] = e.salin(dicatatOleh: _expenses[i].dicatatOleh);
+    });
     LocalStore.saveExpenses(_expenses);
     _extraBerubah();
   }
 
   void _deleteExpense(Pengeluaran e) {
-    setState(() => _expenses = _expenses.where((x) => x.id != e.id).toList());
+    setState(() => _expenses.removeWhere((x) => x.id == e.id));
     LocalStore.saveExpenses(_expenses);
     _extraBerubah();
   }
@@ -3683,6 +3716,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onSwitchBranch: _switchBranch,
         onOpenNotices: _openNotices,
         onOpenRiwayat: _openRiwayat,
+        onOpenPengeluaran: _openPengeluaran,
         aksesPenuh: _aksesPenuh,
         infoUpdate: _infoUpdate,
         onTapUpdate: _infoUpdate == null ? null : () => _mulaiUpdate(_infoUpdate!),
@@ -3909,6 +3943,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     onOpenPin: _openPinSettings,
                     onOpenNotices: _openNotices,
                     onOpenAbout: () => showAppInfoDialog(context),
+                    onOpenPengeluaran: _openPengeluaran,
                     namaKasirLogin: _kasirLogin?.nama,
                     onGantiKasir: _kasir.isEmpty ? null : _gantiKasir,
                     aksesPenuh: _aksesPenuh,
@@ -3945,6 +3980,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             onOpenPin: _openPinSettings,
             onOpenNotices: _openNotices,
             onOpenAbout: () => showAppInfoDialog(context),
+            onOpenPengeluaran: _openPengeluaran,
             namaKasirLogin: _kasirLogin?.nama,
             onGantiKasir: _kasir.isEmpty ? null : _gantiKasir,
             aksesPenuh: _aksesPenuh,
@@ -4097,6 +4133,7 @@ class _PhoneDrawer extends StatelessWidget {
     required this.onOpenPin,
     required this.onOpenNotices,
     required this.onOpenAbout,
+    required this.onOpenPengeluaran,
     this.namaKasirLogin,
     this.onGantiKasir,
     this.aksesPenuh = true,
@@ -4114,6 +4151,9 @@ class _PhoneDrawer extends StatelessWidget {
   final VoidCallback onOpenPin;
   final VoidCallback onOpenNotices;
   final VoidCallback onOpenAbout;
+
+  /// Pengeluaran (v0.57.0): boleh untuk kasir juga.
+  final VoidCallback onOpenPengeluaran;
 
   /// Login kasir PIN (v0.50.0): nama kasir yang sedang login
   /// + jalan Ganti Kasir. Null = login tidak aktif, baris
@@ -4217,6 +4257,14 @@ class _PhoneDrawer extends StatelessWidget {
               ),
             ],
             _BarisPintasan(
+              icon: Ikon.account_balance_wallet_outlined,
+              label: 'Pengeluaran',
+              onTap: () {
+                Navigator.of(context).pop();
+                onOpenPengeluaran();
+              },
+            ),
+            _BarisPintasan(
               icon: Ikon.notifications_outlined,
               label: 'Pemberitahuan',
               badge: unreadCount,
@@ -4269,6 +4317,7 @@ class _SideBar extends StatelessWidget {
     required this.onOpenPin,
     required this.onOpenNotices,
     required this.onOpenAbout,
+    required this.onOpenPengeluaran,
     this.namaKasirLogin,
     this.onGantiKasir,
     this.aksesPenuh = true,
@@ -4288,6 +4337,9 @@ class _SideBar extends StatelessWidget {
   final VoidCallback onOpenPin;
   final VoidCallback onOpenNotices;
   final VoidCallback onOpenAbout;
+
+  /// Pengeluaran (v0.57.0): boleh untuk kasir juga.
+  final VoidCallback onOpenPengeluaran;
 
   /// Login kasir PIN (v0.50.0): lihat _PhoneDrawer.
   final String? namaKasirLogin;
@@ -4384,6 +4436,7 @@ class _SideBar extends StatelessWidget {
                     _BarisPintasan(icon: Ikon.cloud_sync_outlined, label: 'Status Sinkronisasi', onTap: onOpenSyncStatus),
                     _BarisPintasan(icon: Ikon.pin_outlined, label: 'PIN Kasir', onTap: onOpenPin),
                   ],
+                  _BarisPintasan(icon: Ikon.account_balance_wallet_outlined, label: 'Pengeluaran', onTap: onOpenPengeluaran),
                   _BarisPintasan(icon: Ikon.notifications_outlined, label: 'Pemberitahuan', badge: unreadCount, onTap: onOpenNotices),
                   _BarisPintasan(icon: Ikon.info_outlined, label: 'Info Aplikasi', onTap: onOpenAbout),
                   if (onGantiKasir != null)

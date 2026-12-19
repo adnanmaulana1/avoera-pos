@@ -388,6 +388,9 @@ Future<void> showPengeluaranSheet(
               jumlah: jumlah,
               branchId: a?.branchId ?? branchId,
               kelompok: kelompok,
+              // Pencatat asal dipertahankan saat edit (v0.57.0);
+              // catatan baru dicap shell dari akun yang login.
+              dicatatOleh: a?.dicatatOleh ?? '',
             );
             onSimpan(hasil);
             Navigator.of(ctx).pop();

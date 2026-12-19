@@ -135,13 +135,13 @@ void main() {
     // Kartu penjualan (hero) -> Riwayat Transaksi.
     await tester.tap(find.text('Penjualan hari ini'));
     await tester.pumpAndSettle();
-    expect(find.text('Riwayat Transaksi'), findsOneWidget);
+    expect(find.text('Laporan Penjualan'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     // Kartu statistik Transaksi -> Riwayat Transaksi juga.
     await tester.tap(find.text('Transaksi'));
     await tester.pumpAndSettle();
-    expect(find.text('Riwayat Transaksi'), findsOneWidget);
+    expect(find.text('Laporan Penjualan'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     // Kartu grafik -> halaman Laporan.

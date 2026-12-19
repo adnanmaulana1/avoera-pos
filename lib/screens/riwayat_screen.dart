@@ -102,7 +102,8 @@ String labelHariTx(DateTime hari, DateTime sekarang) {
   return dasar;
 }
 
-/// Riwayat Transaksi = Laporan Transaksi: semua pembayaran yang
+/// Laporan Penjualan (dulu Riwayat/Laporan Transaksi, ganti
+/// nama v0.57.0 permintaan Adnan): semua penjualan yang
 /// tercatat, bisa disaring per periode. Dibuka dari Beranda
 /// (Lihat Semua) dan dari hub Laporan.
 ///
@@ -221,14 +222,14 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
 
     String dua(int n) => n.toString().padLeft(2, '0');
     Future<void> ekspor() {
-      final ringkasan = StringBuffer('Riwayat Transaksi (${list.length} transaksi)\n');
+      final ringkasan = StringBuffer('Laporan Penjualan (${list.length} transaksi)\n');
       for (final t in list) {
         ringkasan.writeln('• ${t.at.day}/${t.at.month}/${t.at.year} ${dua(t.at.hour)}:${dua(t.at.minute)} · ${t.id} · ${t.method} — ${rupiah(t.total)}');
       }
       ringkasan.writeln('Total: ${rupiah(total)}');
       return bukaPratinjauLaporan(
         context,
-        judul: 'Riwayat Transaksi',
+        judul: 'Laporan Penjualan',
         ringkasan: ringkasan.toString().trim(),
         kepala: const ['Tanggal', 'Jam', 'ID', 'Metode', 'Item', 'Subtotal', 'Biaya Layanan', 'Pajak', 'Total'],
         baris: [
@@ -258,7 +259,7 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
           tooltip: 'Kembali',
           onPressed: () => Navigator.of(context).maybePop(),
         ),
-        title: const Text('Riwayat Transaksi'),
+        title: const Text('Laporan Penjualan'),
         actions: [
           // Kalender pindah ke app bar, di sebelah bagikan.
           IconButton(
