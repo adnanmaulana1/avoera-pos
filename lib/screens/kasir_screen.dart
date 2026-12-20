@@ -1,7 +1,7 @@
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import '../data.dart';
+import '../foto_sinkron.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'pembayaran_screen.dart';
@@ -731,7 +731,7 @@ class _MenuCardState extends State<_MenuCard> {
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
-    final adaFoto = item.imagePath != null && item.imagePath!.isNotEmpty;
+    final adaFoto = (item.imagePath != null && item.imagePath!.isNotEmpty) || (item.fotoUrl != null && item.fotoUrl!.isNotEmpty);
     // Desain v0.6.0 dipertahankan: kartu putih bersih, warna menu
     // sebagai identitas. v0.8.0: menu dengan foto memakai foto
     // sebagai kepala kartu; tombol + berdenyut saat ditekan dan
@@ -750,15 +750,14 @@ class _MenuCardState extends State<_MenuCard> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (adaFoto)
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                  child: Image.file(
-                    File(item.imagePath!),
-                    width: double.infinity,
-                    height: 62,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => _kotakIkon(item),
-                  ),
+                FotoAwanTampil(
+                  kunciCache: kunciCacheFotoMenu(item),
+                  pathLokal: item.imagePath,
+                  url: item.fotoUrl,
+                  fallback: _kotakIkon(item),
+                  width: double.infinity,
+                  height: 62,
+                  radius: AppRadius.sm,
                 )
               else
                 _kotakIkon(item),

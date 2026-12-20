@@ -1,9 +1,9 @@
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../data.dart';
+import '../foto_sinkron.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import '../ikon.dart';
@@ -38,6 +38,7 @@ class PengaturanScreen extends StatelessWidget {
     this.onDeleteBranch,
     this.onOpenCabang,
     required this.businessPhotoPath,
+    this.businessPhotoUrl,
     required this.cloudSyncEnabled,
     required this.onCloudSyncChanged,
     required this.statusSinkronRingkasan,
@@ -107,6 +108,10 @@ class PengaturanScreen extends StatelessWidget {
 
   /// Foto usaha (berkas lokal) untuk kartu profil; null = ikon.
   final String? businessPhotoPath;
+
+  /// Alamat logo di awan (v0.58.0) untuk perangkat yang
+  /// belum punya berkas lokalnya.
+  final String? businessPhotoUrl;
 
   /// Sinkronisasi Online versi ringkas (permintaan Adnan
   /// 2026-11-15): di Pengaturan hanya DUA baris — saklar Cloud
@@ -196,7 +201,7 @@ class PengaturanScreen extends StatelessWidget {
               padding: const EdgeInsets.all(AppSpacing.lg),
               child: Row(
                 children: [
-                  _FotoProfilMini(path: businessPhotoPath),
+                  _FotoProfilMini(path: businessPhotoPath, url: businessPhotoUrl),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: Column(
@@ -1246,8 +1251,9 @@ Future<void> showResetTotalDialog(
 /// Kotak foto profil usaha 52px: foto lokal bila ada & berkasnya
 /// masih ada, selain itu kotak aksen + ikon toko seperti dulu.
 class _FotoProfilMini extends StatelessWidget {
-  const _FotoProfilMini({required this.path});
+  const _FotoProfilMini({required this.path, this.url});
   final String? path;
+  final String? url;
 
   @override
   Widget build(BuildContext context) {
@@ -1257,16 +1263,14 @@ class _FotoProfilMini extends StatelessWidget {
       decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(AppRadius.md)),
       child: Icon(Ikon.storefront, color: AppColors.card, size: 26),
     );
-    if (path == null || path!.isEmpty) return fallback;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(AppRadius.md),
-      child: Image.file(
-        File(path!),
-        width: 52,
-        height: 52,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => fallback,
-      ),
+    return FotoAwanTampil(
+      kunciCache: kunciCacheLogo(url),
+      pathLokal: path,
+      url: url,
+      fallback: fallback,
+      width: 52,
+      height: 52,
+      radius: AppRadius.md,
     );
   }
 }

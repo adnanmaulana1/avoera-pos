@@ -7,13 +7,13 @@ import 'package:avoera_pos/ikon.dart';
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.57.0';
+const appVersion = '0.58.0';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 104;
+const appBuild = 105;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -39,6 +39,8 @@ class AppSettings {
     this.backendBawaanDitanam = false,
     this.cloudSyncEnabled = true,
     this.businessPhotoPath,
+    this.businessPhotoUrl,
+    this.businessPhotoKotor = false,
     // Bawaan pemasangan pertama = TERANG (permintaan Adnan
     // 2026-11-14). Pilihan yang sudah tersimpan tidak ditimpa.
     this.modeTema = 'terang',
@@ -109,9 +111,22 @@ class AppSettings {
   bool cloudSyncEnabled;
 
   /// Foto/logo usaha (permintaan Adnan 2026-11-15): berkas lokal
-  /// di folder dokumen aplikasi. Khusus perangkat (tidak ikut
-  /// diunggah ke server), sama seperti foto menu.
+  /// di folder dokumen aplikasi — cache perangkat ini. Sejak
+  /// v0.58.0 logonya ikut sinkron: berkasnya di Supabase
+  /// Storage, alamatnya di [businessPhotoUrl] yang tersinkron.
   String? businessPhotoPath;
+
+  /// Alamat logo usaha di awan (v0.58.0, ikut sinkron):
+  /// URL publik bucket avoera-foto + penanda versi ?v= supaya
+  /// ganti logo tidak tertahan cache CDN. Null = belum ada
+  /// logo di awan (perangkat lama tidak mengenal field ini
+  /// dan tidak rusak karenanya).
+  String? businessPhotoUrl;
+
+  /// Logo lokal baru/diganti dan belum terunggah (v0.58.0).
+  /// Khusus perangkat ini — dibuang dari payload sinkron,
+  /// unggahan menyusul saat sinkron berikutnya berhasil.
+  bool businessPhotoKotor;
 
   /// Daftar kategori menu yang dikelola pemilik (CRUD kategori,
   /// permintaan Adnan 2026-11-17). Kosong = belum pernah diatur
@@ -155,6 +170,8 @@ class AppSettings {
         'warnaTema': warnaTema,
         'cloudSyncEnabled': cloudSyncEnabled,
         'businessPhotoPath': businessPhotoPath,
+        'businessPhotoUrl': businessPhotoUrl,
+        'businessPhotoKotor': businessPhotoKotor,
         'menuCategories': menuCategories,
         'cabangTerhapus': cabangTerhapus,
       };
@@ -188,6 +205,8 @@ class AppSettings {
         // Data lama belum punya kunci ini → sinkron awan menyala.
         cloudSyncEnabled: j['cloudSyncEnabled'] as bool? ?? true,
         businessPhotoPath: j['businessPhotoPath'] as String?,
+        businessPhotoUrl: j['businessPhotoUrl'] as String?,
+        businessPhotoKotor: j['businessPhotoKotor'] as bool? ?? false,
         // Data lama belum punya kunci ini → kosong (bawaan).
         menuCategories: (j['menuCategories'] as List?)?.map((e) => e.toString()).toList(),
         cabangTerhapus: (j['cabangTerhapus'] as List?)?.map((e) => e.toString()).toList(),
@@ -409,6 +428,8 @@ class MenuItem {
     required IconData icon,
     this.isDrink = false,
     this.imagePath,
+    this.fotoUrl,
+    this.fotoKotor = false,
     this.priceOjol = 0,
     this.biayaKemasanDineIn = 0,
     this.biayaKemasanTakeAway = 0,
@@ -516,10 +537,23 @@ class MenuItem {
   int get hargaOjolEfektif => priceOjol > 0 ? priceOjol : price;
 
   /// Foto produk (permintaan Adnan 2026-11-14): berkas lokal di
-  /// folder dokumen aplikasi. Null = tampilkan ikon & warna seperti
-  /// biasa. Berkas bisa hilang (mis. data dibersihkan) — semua
-  /// tampilan gambar WAJIB punya jalan kembali ke ikon.
+  /// folder dokumen aplikasi — cache perangkat ini. Null =
+  /// tampilkan ikon & warna seperti biasa. Berkas bisa hilang
+  /// (mis. data dibersihkan) — semua tampilan gambar WAJIB
+  /// punya jalan kembali ke ikon.
   String? imagePath;
+
+  /// Alamat foto produk di awan (v0.58.0, ikut sinkron di JSON
+  /// menu): URL publik bucket avoera-foto + penanda versi ?v=
+  /// supaya ganti foto tidak tertahan cache CDN. Perangkat
+  /// lain mengunduhnya ke cache lokal. Null = foto belum naik
+  /// ke awan (menu lama / belum sinkron).
+  String? fotoUrl;
+
+  /// Foto lokal baru/diganti dan belum terunggah (v0.58.0):
+  /// antre unggah saat sinkron berikutnya. Perangkat lain
+  /// mengabaikannya (berkas lokalnya tidak ada di sana).
+  bool fotoKotor;
 
   IconData get icon => menuIconChoices[iconIndex.clamp(0, menuIconChoices.length - 1)];
   set icon(IconData v) => iconIndex = _iconIndexOf(v);
@@ -534,6 +568,8 @@ class MenuItem {
         'iconIndex': iconIndex,
         'isDrink': isDrink,
         'imagePath': imagePath,
+        'fotoUrl': fotoUrl,
+        'fotoKotor': fotoKotor,
         'priceOjol': priceOjol,
         'biayaKemasanDineIn': biayaKemasanDineIn,
         'biayaKemasanTakeAway': biayaKemasanTakeAway,
@@ -556,6 +592,8 @@ class MenuItem {
       icon: menuIconChoices[idx.clamp(0, menuIconChoices.length - 1)],
       isDrink: j['isDrink'] as bool? ?? false,
       imagePath: j['imagePath'] as String?,
+      fotoUrl: j['fotoUrl'] as String?,
+      fotoKotor: j['fotoKotor'] as bool? ?? false,
       priceOjol: (j['priceOjol'] as num?)?.toInt() ?? 0,
       biayaKemasanDineIn: (j['biayaKemasanDineIn'] as num?)?.toInt() ?? 0,
       biayaKemasanTakeAway: (j['biayaKemasanTakeAway'] as num?)?.toInt() ?? 0,

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -7,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import 'data.dart';
+import 'foto_sinkron.dart';
 import 'update.dart';
 import 'backend_bawaan.dart';
 import 'store.dart';
@@ -933,6 +933,62 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     });
   }
 
+  /// Antrekan penghapusan objek foto di awan (v0.58.0): foto
+  /// dihapus / menu dihapus. Diproses sebelum sinkron;
+  /// offline = tetap antre, objek yatim tidak tampil lagi
+  /// karena fotoUrl-nya sudah dikosongkan.
+  void _antreHapusFoto(String path) {
+    if (path.isEmpty) return;
+    LocalStore.loadFotoHapusAntre().then((antre) {
+      if (!antre.contains(path)) {
+        antre.add(path);
+        LocalStore.saveFotoHapusAntre(antre);
+      }
+    });
+  }
+
+  /// Proses antrean foto (v0.58.0) SEBELUM sinkron mengunggah
+  /// data: unggah foto menu/logo yang menunggu (termasuk
+  /// migrasi foto lama) supaya fotoUrl ikut terkirim pada
+  /// sinkron yang sama, dan hapus objek yang diantrekan.
+  /// Kegagalan diam-diam — penanda kotor tetap menyala dan
+  /// dicoba lagi sinkron berikutnya; jualan tidak terblokir.
+  Future<void> _prosesFotoSebelumSinkron() async {
+    if (!fotoAwanSiap(_settings)) return;
+    try {
+      final kode = _settings.businessKey.trim();
+      // Kode usaha diganti manual: foto usaha lama TIDAK
+      // boleh terunggah ke folder usaha baru — penanda
+      // antre dibersihkan, foto lokal tetap tampil lokal.
+      final kodeLama = await LocalStore.loadFotoKode();
+      if (kodeLama.isNotEmpty && kodeLama != kode) {
+        for (final m in _menus) {
+          m.fotoKotor = false;
+        }
+        _settings.businessPhotoKotor = false;
+        await LocalStore.saveFotoHapusAntre([]);
+      }
+      if (kodeLama != kode) await LocalStore.saveFotoKode(kode);
+      final antreHapus = await LocalStore.loadFotoHapusAntre();
+      if (antreHapus.isNotEmpty) {
+        final sisa = <String>[];
+        for (final path in antreHapus) {
+          if (!await hapusFotoAwan(_settings, path)) sisa.add(path);
+        }
+        await LocalStore.saveFotoHapusAntre(sisa);
+      }
+      final hasil = await prosesAntreanFoto(settings: _settings, menus: _menus);
+      if (hasil.berubah) {
+        LocalStore.saveMenus(_menus);
+        LocalStore.saveSettings(_settings);
+        _tandaiKotor('menus');
+        if (mounted) setState(() {});
+      }
+    } catch (_) {
+      // Antrean foto tidak boleh menggagalkan sinkron data.
+    }
+  }
+
   /// Penanda data ekstra berubah (v0.22.0): hitungan menunggu
   /// naik + sinkron dijadwalkan, sama seperti tabel utama.
   void _extraBerubah() {
@@ -1010,6 +1066,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// Reset Total. Ikut sinkron, jadi menu di perangkat lain
   /// ikut hilang.
   void _hapusSemuaMenu() {
+    // Objek foto menu ikut dihapus dari awan (v0.58.0).
+    for (final m in _menus) {
+      if (m.fotoUrl != null) _antreHapusFoto(pathFotoMenu(_settings.businessKey.trim(), m.id));
+    }
     setState(() {
       _menus = [];
       _cart.clear();
@@ -1022,6 +1082,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   void _deleteMenu(MenuItem m) {
+    if (m.fotoUrl != null) _antreHapusFoto(pathFotoMenu(_settings.businessKey.trim(), m.id));
     setState(() {
       _menus.remove(m);
       _cart.removeWhere((c) => c.menu.id == m.id);
@@ -2518,14 +2579,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       if (_cloudAktif) await _syncNow(diam: true);
       final modeTema = _settings.modeTema;
       final warnaTema = _settings.warnaTema;
-      final foto = _settings.businessPhotoPath;
-      if (foto != null && foto.isNotEmpty) {
-        try {
-          await File(foto).delete();
-        } catch (_) {
-          // Berkas sudah tidak ada — abaikan.
-        }
-      }
+      // Cache foto lokal ikut dibersihkan (v0.58.0); objek
+      // foto di awan TIDAK disentuh — usaha tetap jalan di
+      // perangkat lain.
+      await bersihkanCacheFotoLokal();
       await LocalStore.hapusSemuaData();
       if (!mounted) return null;
       setState(() {
@@ -2581,7 +2638,19 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             alamat: _settings.businessAddress,
             telepon: _settings.businessPhone,
             fotoPath: _settings.businessPhotoPath,
-            onSaveFoto: (p) => _settingChanged(() => _settings.businessPhotoPath = p),
+            fotoUrl: _settings.businessPhotoUrl,
+            onSaveFoto: (p) => _settingChanged(() {
+              _settings.businessPhotoPath = p;
+              if (p == null) {
+                // Logo dihapus: URL dikosongkan supaya
+                // tampilan langsung ikon; objek awannya
+                // dihapus antrean foto sebelum sinkron.
+                _settings.businessPhotoUrl = null;
+                _settings.businessPhotoKotor = true;
+              } else {
+                _settings.businessPhotoKotor = true;
+              }
+            }),
             onSave: (n, a, t) => _settingChanged(() {
               _settings.businessName = n;
               _settings.businessAddress = a;
@@ -2891,15 +2960,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           return 'Data di awan gagal dihapus (${ringkasErrorSinkron(e)}). Data di HP ini TIDAK diubah — periksa internet, lalu coba lagi.';
         }
       }
-      // Foto usaha adalah berkas lokal: ikut dibuang.
-      final foto = _settings.businessPhotoPath;
-      if (foto != null && foto.isNotEmpty) {
-        try {
-          await File(foto).delete();
-        } catch (_) {
-          // Berkas sudah tidak ada — abaikan.
-        }
-      }
+      // Berkas foto lokal ikut dibuang (v0.58.0); objek
+      // awannya sudah dihapus best-effort di
+      // hapusSemuaDataCloud.
+      await bersihkanCacheFotoLokal();
       await LocalStore.hapusSemuaData();
       if (!mounted) return null;
       setState(() {
@@ -3017,6 +3081,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // indikator tarik-untuk-segar. Toast hanya untuk HASIL akhir.
     try {
       _detakJantungLogin();
+      // Foto dulu (v0.58.0): fotoUrl hasil unggahan ikut
+      // terkirim pada sinkron ini. Tarik-dulu tidak
+      // mengunggah apa pun (anti-timpa perangkat baru).
+      if (!tarikDulu) await _prosesFotoSebelumSinkron();
+      if (!mounted) return false;
       final genAwal = _generasiData;
       final hasil = await _sinkronDenganBatasWaktu(perbaruiSemua: perbaruiSemua, tarikDulu: tarikDulu);
       if (!mounted) return false;
@@ -3065,6 +3134,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           _settings.businessAddress = srv['businessAddress'] as String? ?? _settings.businessAddress;
           _settings.businessPhone = srv['businessPhone'] as String? ?? _settings.businessPhone;
           _settings.servicePercent = (srv['servicePercent'] as num?)?.toInt() ?? _settings.servicePercent;
+          // Logo usaha di awan (v0.58.0): diterapkan hanya
+          // bila baris server mengenal field-nya — salinan
+          // dari perangkat lama yang belum update tidak
+          // boleh mengosongkan logo. Null di dalam field =
+          // logo memang dihapus dari perangkat lain.
+          if (srv.containsKey('businessPhotoUrl') && !_settings.businessPhotoKotor) {
+            _settings.businessPhotoUrl = srv['businessPhotoUrl'] as String?;
+          }
           _settings.taxPercent = (srv['taxPercent'] as num?)?.toInt() ?? _settings.taxPercent;
           // Hash PIN usaha dari awan (v0.31.0) dipakai hanya
           // bila perangkat ini belum punya PIN — PIN yang
@@ -3850,6 +3927,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onDeleteBranch: _hapusCabang,
         onOpenCabang: _openCabang,
         businessPhotoPath: _settings.businessPhotoPath,
+        businessPhotoUrl: _settings.businessPhotoUrl,
         cloudSyncEnabled: _settings.cloudSyncEnabled,
         onCloudSyncChanged: (v) => _settingChanged(() => _settings.cloudSyncEnabled = v),
         statusSinkronRingkasan: _ringkasanStatusSinkron,
@@ -3937,6 +4015,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     businessName: _settings.businessName,
                     branchName: _settings.activeBranch.name,
                     businessPhotoPath: _settings.businessPhotoPath,
+                    businessPhotoUrl: _settings.businessPhotoUrl,
                     unreadCount: _belumDibaca,
                     onOpenProfile: _openProfile,
                     onOpenSyncStatus: _openSyncStatus,
@@ -3973,6 +4052,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             items: drawerNav,
             businessName: _settings.businessName,
             businessPhotoPath: _settings.businessPhotoPath,
+            businessPhotoUrl: _settings.businessPhotoUrl,
             unreadCount: _belumDibaca,
             onSelect: (i) => setState(() => _index = i),
             onOpenProfile: _openProfile,
@@ -4092,8 +4172,12 @@ class _BarisPintasan extends StatelessWidget {
 /// Avatar usaha 40px: foto profil usaha bila ada, selain itu
 /// kotak aksen + ikon kafe seperti sebelumnya.
 class _AvatarUsaha extends StatelessWidget {
-  const _AvatarUsaha({required this.path});
+  const _AvatarUsaha({required this.path, this.url});
   final String? path;
+
+  /// Alamat logo di awan (v0.58.0): perangkat yang belum
+  /// punya berkas lokalnya mengunduh dari sini.
+  final String? url;
 
   @override
   Widget build(BuildContext context) {
@@ -4103,16 +4187,14 @@ class _AvatarUsaha extends StatelessWidget {
       decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(AppRadius.sm)),
       child: Icon(Ikon.local_cafe, color: AppColors.card, size: 20),
     );
-    if (path == null || path!.isEmpty) return fallback;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(AppRadius.sm),
-      child: Image.file(
-        File(path!),
-        width: 40,
-        height: 40,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => fallback,
-      ),
+    return FotoAwanTampil(
+      kunciCache: kunciCacheLogo(url),
+      pathLokal: path,
+      url: url,
+      fallback: fallback,
+      width: 40,
+      height: 40,
+      radius: AppRadius.sm,
     );
   }
 }
@@ -4126,6 +4208,7 @@ class _PhoneDrawer extends StatelessWidget {
     required this.items,
     required this.businessName,
     required this.businessPhotoPath,
+    this.businessPhotoUrl,
     required this.unreadCount,
     required this.onSelect,
     required this.onOpenProfile,
@@ -4144,6 +4227,7 @@ class _PhoneDrawer extends StatelessWidget {
   final List<int> items;
   final String businessName;
   final String? businessPhotoPath;
+  final String? businessPhotoUrl;
   final int unreadCount;
   final ValueChanged<int> onSelect;
   final VoidCallback onOpenProfile;
@@ -4178,7 +4262,7 @@ class _PhoneDrawer extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(AppSpacing.xl, AppSpacing.xl, AppSpacing.xl, AppSpacing.md),
               child: Row(
                 children: [
-                  _AvatarUsaha(path: businessPhotoPath),
+                  _AvatarUsaha(path: businessPhotoPath, url: businessPhotoUrl),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: Column(
@@ -4311,6 +4395,7 @@ class _SideBar extends StatelessWidget {
     required this.businessName,
     required this.branchName,
     required this.businessPhotoPath,
+    this.businessPhotoUrl,
     required this.unreadCount,
     required this.onOpenProfile,
     required this.onOpenSyncStatus,
@@ -4331,6 +4416,7 @@ class _SideBar extends StatelessWidget {
   final String businessName;
   final String branchName;
   final String? businessPhotoPath;
+  final String? businessPhotoUrl;
   final int unreadCount;
   final VoidCallback onOpenProfile;
   final VoidCallback onOpenSyncStatus;
@@ -4363,7 +4449,7 @@ class _SideBar extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(AppSpacing.xl, AppSpacing.xl, AppSpacing.xl, AppSpacing.sm),
             child: Row(
               children: [
-                _AvatarUsaha(path: businessPhotoPath),
+                _AvatarUsaha(path: businessPhotoPath, url: businessPhotoUrl),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Column(

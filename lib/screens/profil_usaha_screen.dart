@@ -1,8 +1,8 @@
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../foto_sinkron.dart';
 import '../media_store.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -20,6 +20,7 @@ class ProfilUsahaScreen extends StatefulWidget {
     required this.telepon,
     required this.onSave,
     required this.fotoPath,
+    this.fotoUrl,
     required this.onSaveFoto,
   });
   final String nama;
@@ -31,6 +32,9 @@ class ProfilUsahaScreen extends StatefulWidget {
   /// SEGERA saat dipilih (seperti ganti foto profil di aplikasi
   /// lain) — tidak menunggu tombol Simpan Profil.
   final String? fotoPath;
+
+  /// Alamat logo di awan (v0.58.0).
+  final String? fotoUrl;
   final ValueChanged<String?> onSaveFoto;
 
   @override
@@ -39,6 +43,10 @@ class ProfilUsahaScreen extends StatefulWidget {
 
 class _ProfilUsahaScreenState extends State<ProfilUsahaScreen> {
   late String? _fotoPath = widget.fotoPath;
+
+  /// Logo baru saja dihapus di halaman ini: URL awan lama
+  /// tidak boleh tampil lagi walau objeknya belum terhapus.
+  bool _logoDihapus = false;
   late final _namaCtrl = TextEditingController(text: widget.nama);
   late final _alamatCtrl = TextEditingController(text: widget.alamat);
   late final _teleponCtrl = TextEditingController(text: widget.telepon);
@@ -69,7 +77,7 @@ class _ProfilUsahaScreenState extends State<ProfilUsahaScreen> {
               title: const Text('Pilih dari Galeri'),
               onTap: () => Navigator.of(ctx).pop('galeri'),
             ),
-            if (_fotoPath != null)
+            if (_fotoPath != null || (widget.fotoUrl != null && !_logoDihapus))
               ListTile(
                 leading: Icon(Ikon.delete_outline, color: AppColors.danger),
                 title: Text('Hapus Foto', style: TextStyle(color: AppColors.danger)),
@@ -81,7 +89,10 @@ class _ProfilUsahaScreenState extends State<ProfilUsahaScreen> {
     );
     if (sumber == null) return;
     if (sumber == 'hapus') {
-      setState(() => _fotoPath = null);
+      setState(() {
+        _fotoPath = null;
+        _logoDihapus = true;
+      });
       widget.onSaveFoto(null);
       return;
     }
@@ -94,7 +105,10 @@ class _ProfilUsahaScreenState extends State<ProfilUsahaScreen> {
       if (x == null) return;
       final permanen = await simpanFotoProfil(x.path);
       if (!mounted) return;
-      setState(() => _fotoPath = permanen);
+      setState(() {
+        _fotoPath = permanen;
+        _logoDihapus = false;
+      });
       widget.onSaveFoto(permanen);
     } catch (_) {
       if (mounted) {
@@ -124,7 +138,7 @@ class _ProfilUsahaScreenState extends State<ProfilUsahaScreen> {
         body: ListView(
           padding: EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, paddingBawahAman(context)),
           children: [
-            Center(child: _PemilihFoto(path: _fotoPath, onPilih: _pilihFoto)),
+            Center(child: _PemilihFoto(path: _fotoPath, url: _logoDihapus ? null : widget.fotoUrl, onPilih: _pilihFoto)),
             const SizedBox(height: AppSpacing.sm),
             Center(
               child: Text('Ketuk foto untuk mengganti logo usaha.', style: AppText.caption.copyWith(color: AppColors.muted)),
@@ -180,34 +194,28 @@ class _ProfilUsahaScreenState extends State<ProfilUsahaScreen> {
 /// Foto profil usaha 88px dengan lencana kamera: foto lokal bila
 /// ada, selain itu kotak aksen + ikon toko.
 class _PemilihFoto extends StatelessWidget {
-  const _PemilihFoto({required this.path, required this.onPilih});
+  const _PemilihFoto({required this.path, this.url, required this.onPilih});
   final String? path;
+  final String? url;
   final VoidCallback onPilih;
 
   @override
   Widget build(BuildContext context) {
-    final isi = (path == null || path!.isEmpty)
-        ? Container(
-            width: 88,
-            height: 88,
-            decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(AppRadius.lg)),
-            child: Icon(Ikon.storefront, color: AppColors.card, size: 40),
-          )
-        : ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-            child: Image.file(
-              File(path!),
-              width: 88,
-              height: 88,
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => Container(
-                width: 88,
-                height: 88,
-                decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(AppRadius.lg)),
-                child: Icon(Ikon.storefront, color: AppColors.card, size: 40),
-              ),
-            ),
-          );
+    final kosong = Container(
+      width: 88,
+      height: 88,
+      decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(AppRadius.lg)),
+      child: Icon(Ikon.storefront, color: AppColors.card, size: 40),
+    );
+    final isi = FotoAwanTampil(
+      kunciCache: kunciCacheLogo(url),
+      pathLokal: path,
+      url: url,
+      fallback: kosong,
+      width: 88,
+      height: 88,
+      radius: AppRadius.lg,
+    );
     return GestureDetector(
       onTap: onPilih,
       child: Stack(

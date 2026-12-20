@@ -227,6 +227,47 @@ class LocalStore {
 
   static Future<void> saveKunciNotif(Set<String> kunci) => _save(_kNotifKunci, kunci.toList());
 
+  // ---------- Foto awan (v0.58.0) ----------
+  static const _kFotoHapusAntre = 'avoera.fotohapusantre.v1';
+  static const _kFotoKode = 'avoera.fotokode.v1';
+
+  /// Path objek foto yang menunggu dihapus dari awan (foto
+  /// dihapus / menu dihapus saat offline). Diproses shell
+  /// sebelum sinkron; yang gagal tetap antre.
+  static Future<List<String>> loadFotoHapusAntre() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kFotoHapusAntre);
+      if (raw == null) return <String>[];
+      return (jsonDecode(raw) as List).map((e) => e.toString()).toList();
+    } catch (_) {
+      return <String>[];
+    }
+  }
+
+  static Future<void> saveFotoHapusAntre(List<String> antre) => _save(_kFotoHapusAntre, antre);
+
+  /// Kode usaha terakhir yang antrean fotonya diproses:
+  /// penjaga supaya foto usaha lama tidak terunggah ke
+  /// folder usaha baru bila kode usaha diganti manual.
+  static Future<String> loadFotoKode() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString(_kFotoKode) ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  static Future<void> saveFotoKode(String kode) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kFotoKode, kode);
+    } catch (_) {
+      // Gagal simpan tidak boleh menjatuhkan aplikasi.
+    }
+  }
+
   // ---------- Desain struk & printer (v0.15.0) ----------
   static const _kStruk = 'avoera.struk.v1';
 

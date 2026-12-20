@@ -313,7 +313,7 @@ void main() {
     expect(find.text('Kelola Kasir'), findsNothing);
     expect(find.text('Biaya Layanan'), findsNothing);
     expect(find.text('Struk & Printer'), findsNothing);
-    expect(find.textContaining('Versi 0.57.0'), findsOneWidget);
+    expect(find.textContaining('Versi 0.58.0'), findsOneWidget);
 
     // Warna Tema benar-benar bisa dibuka kasir.
     await tester.tap(find.text('Warna Tema'));

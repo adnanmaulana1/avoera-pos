@@ -1,10 +1,10 @@
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../data.dart';
+import '../foto_sinkron.dart';
 import '../media_store.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -143,23 +143,22 @@ class MenuThumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final path = menu.imagePath;
     final fallback = Container(
       width: size,
       height: size,
       decoration: BoxDecoration(color: menu.color, borderRadius: BorderRadius.circular(radius)),
       child: Icon(menu.icon, color: AppColors.card, size: size * 0.5),
     );
-    if (path == null || path.isEmpty) return fallback;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
-      child: Image.file(
-        File(path),
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => fallback,
-      ),
+    // Foto awan (v0.58.0): berkas lokal/cache unduhan dulu,
+    // selain itu unduh dari fotoUrl, gagal jadi ikon.
+    return FotoAwanTampil(
+      kunciCache: kunciCacheFotoMenu(menu),
+      pathLokal: menu.imagePath,
+      url: menu.fotoUrl,
+      fallback: fallback,
+      width: size,
+      height: size,
+      radius: radius,
     );
   }
 }
@@ -388,6 +387,9 @@ Future<void> showMenuEditor(
   var icon = item?.icon ?? menuIconChoices.first;
   var isDrink = item?.isDrink ?? false;
   String? imagePath = item?.imagePath;
+  // Foto dipilih/diganti/dihapus di editor ini (v0.58.0):
+  // saat disimpan menu ditandai menunggu unggah/hapus awan.
+  var fotoBerubah = false;
   String? error;
   String snapshot() => [
         nameCtrl.text,
@@ -415,7 +417,10 @@ Future<void> showMenuEditor(
             final x = await ImagePicker().pickImage(source: sumber, maxWidth: 900, imageQuality: 82);
             if (x == null) return;
             final permanen = await simpanFotoMenu(x.path, menuId);
-            setSheet(() => imagePath = permanen);
+            setSheet(() {
+              imagePath = permanen;
+              fotoBerubah = true;
+            });
           } catch (_) {
             setSheet(() => error = 'Tidak bisa membuka ${sumber == ImageSource.camera ? 'kamera' : 'galeri'} di perangkat ini.');
           }
@@ -592,6 +597,7 @@ Future<void> showMenuEditor(
                   icon: icon,
                   isDrink: isDrink,
                   imagePath: imagePath,
+                  fotoKotor: imagePath != null,
                   priceOjol: ojol,
                   recipe: resep,
                   bundle: isiBundle,
@@ -605,6 +611,13 @@ Future<void> showMenuEditor(
                 item.icon = icon;
                 item.isDrink = isDrink;
                 item.imagePath = imagePath;
+                if (fotoBerubah) {
+                  // Antre unggah (ada berkas baru) atau antre
+                  // hapus objek awan (foto dikosongkan) —
+                  // diproses sebelum sinkron berikutnya.
+                  item.fotoKotor = true;
+                  if (imagePath == null) item.fotoUrl = null;
+                }
                 item.priceOjol = ojol;
                 item.recipe = resep;
                 item.bundle = isiBundle;
@@ -618,7 +631,7 @@ Future<void> showMenuEditor(
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _PratinjauFoto(imagePath: imagePath, color: color, icon: icon),
+                  _PratinjauFoto(imagePath: imagePath, fotoUrl: fotoBerubah ? null : item?.fotoUrl, menuId: menuId, color: color, icon: icon),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: Column(
@@ -633,7 +646,10 @@ Future<void> showMenuEditor(
                         ),
                         if (imagePath != null)
                           TextButton(
-                            onPressed: () => setSheet(() => imagePath = null),
+                            onPressed: () => setSheet(() {
+                              imagePath = null;
+                              fotoBerubah = true;
+                            }),
                             style: TextButton.styleFrom(foregroundColor: AppColors.danger),
                             child: const Text('Hapus Foto'),
                           ),
@@ -925,8 +941,13 @@ Future<void> showMenuEditor(
 }
 
 class _PratinjauFoto extends StatelessWidget {
-  const _PratinjauFoto({required this.imagePath, required this.color, required this.icon});
+  const _PratinjauFoto({required this.imagePath, this.fotoUrl, this.menuId = '', required this.color, required this.icon});
   final String? imagePath;
+
+  /// Foto yang sudah di awan (v0.58.0): pratinjau tetap
+  /// tampil di perangkat yang berkas lokalnya tidak ada.
+  final String? fotoUrl;
+  final String menuId;
   final Color color;
   final IconData icon;
 
@@ -938,16 +959,14 @@ class _PratinjauFoto extends StatelessWidget {
       decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(AppRadius.md)),
       child: Icon(icon, color: AppColors.card, size: 36),
     );
-    if (imagePath == null) return kosong;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(AppRadius.md),
-      child: Image.file(
-        File(imagePath!),
-        width: 84,
-        height: 84,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => kosong,
-      ),
+    return FotoAwanTampil(
+      kunciCache: 'menu-$menuId-${versiDariUrlFoto(fotoUrl)}',
+      pathLokal: imagePath,
+      url: fotoUrl,
+      fallback: kosong,
+      width: 84,
+      height: 84,
+      radius: AppRadius.md,
     );
   }
 }

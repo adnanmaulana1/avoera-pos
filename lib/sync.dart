@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:supabase/supabase.dart';
 
 import 'data.dart';
+import 'foto_sinkron.dart';
 import 'struk.dart';
 
 /// Sinkronisasi Supabase (permintaan Adnan 2026-11-14 — backend
@@ -730,6 +731,10 @@ Map<String, dynamic> _pengaturanAman(AppSettings s) {
     'activeBranchId',
     'backendBawaanDitanam',
     'businessPhotoPath',
+    // businessPhotoUrl SENGAJA ikut sinkron (v0.58.0):
+    // alamat logo di awan, bukan berkas lokal. Penanda
+    // kotornya khusus perangkat ini.
+    'businessPhotoKotor',
     'cloudSyncEnabled',
   ]) {
     j.remove(k);
@@ -762,6 +767,18 @@ Future<void> hapusSemuaDataCloud(AppSettings settings) async {
   try {
     for (final tabel in ['avoera_transactions', 'avoera_menus', 'avoera_ingredients', 'avoera_branches', 'avoera_settings', 'avoera_items']) {
       await client.from(tabel).delete().eq('business_key', kode);
+    }
+    // Objek foto usaha ini ikut dihapus (v0.58.0) sebisa
+    // mungkin: kegagalan storage TIDAK menghalangi reset —
+    // baris datanya sudah bersih, foto yatim tidak tampil
+    // di mana pun lagi.
+    try {
+      final objek = await client.storage.from(bucketFoto).list(path: kode);
+      if (objek.isNotEmpty) {
+        await client.storage.from(bucketFoto).remove([for (final o in objek) '$kode/${o.name}']);
+      }
+    } catch (_) {
+      // Best-effort — abaikan.
     }
   } finally {
     await client.dispose();
@@ -1166,7 +1183,19 @@ Future<HasilSinkron> _kerjakanSinkron(
   }
 
   final menuJson = await ambil('menus', 'avoera_menus');
-  final menuGabung = menuJson == null ? menus : gabung(menus, [for (final j in menuJson) MenuItem.fromJson(j)], (m) => m.id);
+  final menuServer = menuJson == null ? <MenuItem>[] : [for (final j in menuJson) MenuItem.fromJson(j)];
+  // Foto awan (v0.58.0): salinan server dari perangkat lama
+  // yang belum update tidak mengenal fotoUrl — jangan sampai
+  // alamat foto yang sudah naik hilang dari gabungan.
+  for (final sv in menuServer) {
+    if (sv.fotoUrl == null || sv.fotoUrl!.isEmpty) {
+      final lokal = menus.where((m) => m.id == sv.id).firstOrNull;
+      if (lokal != null && lokal.fotoUrl != null && lokal.fotoUrl!.isNotEmpty) {
+        sv.fotoUrl = lokal.fotoUrl;
+      }
+    }
+  }
+  final menuGabung = menuJson == null ? menus : gabung(menus, menuServer, (m) => m.id);
   final bahanJson = await ambil('ingredients', 'avoera_ingredients');
   final bahanGabung = bahanJson == null ? ingredients : gabung(ingredients, [for (final j in bahanJson) Ingredient.fromJson(j)], (i) => i.id);
   // Baris pengaturan WAJIB disaring id 'main': sejak v0.22.0
