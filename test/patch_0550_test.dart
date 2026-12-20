@@ -582,7 +582,7 @@ void main() {
                   ctx,
                   sesi: sesi,
                   ringkasan: ringkasan,
-                  onTutup: (_, __, ___) => hasilTutup,
+                  onTutup: (_, __, ___, ____) => hasilTutup,
                   onCetakLaporan: (_, __) async => null,
                 ),
                 child: const Text('Pemicu'),

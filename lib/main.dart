@@ -1761,13 +1761,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// daftar benar-benar tertutup oleh panggilan ini;
   /// false = sudah tertutup (mis. dari perangkat lain),
   /// tidak ada yang diubah.
-  bool _tutupSesi(SesiKasir s, int tunaiFisik, int pengeluaranLaci, String catatan) {
+  bool _tutupSesi(SesiKasir s, int tunaiFisik, int pengeluaranLaci, int potonganQris, String catatan) {
     final target = _sesi.where((x) => x.id == s.id).firstOrNull;
     if (target == null || !target.terbuka) return false;
     setState(() {
       target.ditutupPada = DateTime.now();
       target.tunaiFisik = tunaiFisik;
       target.pengeluaranLaci = pengeluaranLaci;
+      target.potonganQris = potonganQris;
       target.catatan = catatan;
       // Siapa yang menutup (v0.50.0): kasir yang sedang
       // login — boleh beda orang dari yang membuka.
@@ -1819,7 +1820,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       context,
       sesi: s,
       ringkasan: ringkasSesi(sesi: s, transactions: _transactions, expenses: _expenses),
-      onTutup: (f, l, c) => _tutupSesi(s, f, l, c),
+      onTutup: (f, l, p, c) => _tutupSesi(s, f, l, p, c),
       onCetakLaporan: _cetakLaporanTutupKasir,
     );
   }
@@ -2233,7 +2234,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         context,
         sesi: s,
         ringkasan: ringkasSesi(sesi: s, transactions: _transactions, expenses: _expenses),
-        onTutup: (f, l, c) => _tutupSesi(s, f, l, c),
+        onTutup: (f, l, p, c) => _tutupSesi(s, f, l, p, c),
         onCetakLaporan: _cetakLaporanTutupKasir,
       ),
       onNanti: () {},

@@ -98,7 +98,7 @@ void main() {
         body: Builder(
           builder: (ctx) => Center(
             child: TextButton(
-              onPressed: () => showTutupKasirSheet(ctx, sesi: sesi, ringkasan: ringkasan, onTutup: (_, _, _) => true),
+              onPressed: () => showTutupKasirSheet(ctx, sesi: sesi, ringkasan: ringkasan, onTutup: (_, _, _, _) => true),
               child: const Text('Buka Lembar'),
             ),
           ),
@@ -113,7 +113,7 @@ void main() {
     // Isi fisik 165.000 → selisih kurang 99.300 (bukan 199.300).
     await tester.enterText(find.byType(TextField).at(0), '165000');
     await tester.pumpAndSettle();
-    expect(find.text('Selisih: Kurang Rp99.300'), findsOneWidget);
+    expect(find.text('Selisih laci: Kurang Rp99.300'), findsOneWidget);
     // Kosongkan pengeluaran → peringatan + seharusnya naik.
     await tester.enterText(find.byType(TextField).at(1), '');
     await tester.pumpAndSettle();

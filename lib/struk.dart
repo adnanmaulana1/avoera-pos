@@ -221,7 +221,15 @@ List<BarisStruk> susunLaporanTutupKasir({
   b.add(BarisStruk.pasangan('Pengeluaran dari laci', rupiah(sesi.pengeluaranLaci ?? 0)));
   b.add(BarisStruk.pasangan('Seharusnya di laci', rupiah(seharusnya)));
   b.add(BarisStruk.pasangan('Hitung fisik', rupiah(sesi.tunaiFisik ?? 0)));
-  b.add(BarisStruk.pasangan('Selisih', sel == 0 ? 'Pas' : (sel > 0 ? 'Lebih ${rupiah(sel)}' : 'Kurang ${rupiah(-sel)}'), tebal: true));
+  b.add(BarisStruk.pasangan('Selisih laci', sel == 0 ? 'Pas' : (sel > 0 ? 'Lebih ${rupiah(sel)}' : 'Kurang ${rupiah(-sel)}'), tebal: true));
+  // QRIS ikut terkalkulasi (v0.59.0): potongan, bersih
+  // masuk rekening, dan total keseluruhan.
+  if (ringkasan.totalQris > 0 || (sesi.potonganQris ?? 0) > 0) {
+    b.add(const BarisStruk.pemisah());
+    b.add(BarisStruk.pasangan('Potongan QRIS', rupiah(sesi.potonganQris ?? 0)));
+    b.add(BarisStruk.pasangan('QRIS bersih', rupiah(sesi.qrisBersih(ringkasan))));
+    b.add(BarisStruk.pasangan('TOTAL KESELURUHAN', rupiah(sesi.totalKeseluruhan(ringkasan)), tebal: true));
+  }
   if (sesi.catatan.isNotEmpty) {
     b.add(const BarisStruk.pemisah());
     b.add(BarisStruk.teks('Catatan: ${sesi.catatan}'));

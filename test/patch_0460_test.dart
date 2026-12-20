@@ -79,7 +79,7 @@ void main() {
       branchId: 'utama',
       branchName: 'Cabang Utama',
       onBuka: (_, __) {},
-      onTutup: (s, f, l, c) { tertutup = s; return true; },
+      onTutup: (s, f, l, p, c) { tertutup = s; return true; },
     )));
     await tester.pumpAndSettle();
 

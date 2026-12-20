@@ -7,13 +7,13 @@ import 'package:avoera_pos/ikon.dart';
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.58.0';
+const appVersion = '0.59.0';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 105;
+const appBuild = 106;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -1820,6 +1820,7 @@ class SesiKasir {
     this.ditutupPada,
     this.tunaiFisik,
     this.pengeluaranLaci,
+    this.potonganQris,
     this.catatan = '',
     this.ditutupOleh,
     this.perangkatBuka,
@@ -1842,6 +1843,16 @@ class SesiKasir {
   DateTime? ditutupPada;
   int? tunaiFisik;
   int? pengeluaranLaci;
+
+  /// Potongan QRIS sesi ini (v0.59.0, permintaan klien
+  /// 20 Des): biaya/pajak QRIS yang langsung memotong
+  /// sebelum uang masuk rekening, diisi kasir saat tutup
+  /// (terisi awal perkiraan 0,7% penjualan QRIS). Uang
+  /// QRIS tidak masuk laci, tapi QRIS bersihnya kini ikut
+  /// terkalkulasi di bagian bawah lembar Tutup Kasir.
+  /// null = sesi lama sebelum kolom ini ada / belum
+  /// ditutup.
+  int? potonganQris;
   String catatan;
 
   /// Nama kasir yang menutup sesi ini (v0.50.0) — boleh orang
@@ -1865,8 +1876,18 @@ class SesiKasir {
   int tunaiSeharusnya(RingkasanSesi r) => modalAwal + r.totalTunai - (pengeluaranLaci ?? 0);
 
   /// Selisih hitung fisik vs seharusnya: 0 pas, positif lebih,
-  /// negatif kurang.
+  /// negatif kurang. Murni soal uang tunai di laci — QRIS
+  /// tidak ikut selisih laci (v0.59.0).
   int selisih(RingkasanSesi r) => (tunaiFisik ?? 0) - tunaiSeharusnya(r);
+
+  /// QRIS bersih yang masuk rekening (v0.59.0): penjualan
+  /// QRIS sesi ini dikurangi potongannya.
+  int qrisBersih(RingkasanSesi r) => r.totalQris - (potonganQris ?? 0);
+
+  /// Total keseluruhan sesi (v0.59.0): seharusnya di laci
+  /// + QRIS bersih masuk rekening — angka bawah yang
+  /// diminta klien supaya QRIS ikut terkalkulasi.
+  int totalKeseluruhan(RingkasanSesi r) => tunaiSeharusnya(r) + qrisBersih(r);
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -1878,6 +1899,7 @@ class SesiKasir {
         'ditutupPada': ditutupPada?.toIso8601String(),
         'tunaiFisik': tunaiFisik,
         'pengeluaranLaci': pengeluaranLaci,
+        'potonganQris': potonganQris,
         'catatan': catatan,
         'ditutupOleh': ditutupOleh,
         'perangkatBuka': perangkatBuka,
@@ -1894,6 +1916,7 @@ class SesiKasir {
         ditutupPada: DateTime.tryParse(j['ditutupPada'] as String? ?? ''),
         tunaiFisik: (j['tunaiFisik'] as num?)?.toInt(),
         pengeluaranLaci: (j['pengeluaranLaci'] as num?)?.toInt(),
+        potonganQris: (j['potonganQris'] as num?)?.toInt(),
         catatan: j['catatan'] as String? ?? '',
         ditutupOleh: j['ditutupOleh'] as String?,
         perangkatBuka: j['perangkatBuka'] as String?,
@@ -1957,6 +1980,12 @@ RingkasanSesi ringkasSesi({
   }
   return RingkasanSesi(jumlahTransaksi: n, totalPenjualan: jual, totalTunai: tunai, totalQris: qris, totalDiskon: diskon, totalPengeluaran: keluar);
 }
+
+/// Perkiraan potongan QRIS (v0.59.0): 0,7% dari penjualan
+/// QRIS, dibulatkan — isian awal kolom Potongan QRIS di
+/// lembar Tutup Kasir. Kasir bebas mengubah/mengosongkan
+/// sesuai potongan sebenarnya dari penyedia QRIS-nya.
+int perkiraanPotonganQris(int totalQris) => (totalQris * 0.007).round();
 
 // ---------- Pengeluaran & Laba Rugi ----------
 

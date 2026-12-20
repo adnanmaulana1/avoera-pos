@@ -34,7 +34,7 @@ class SesiKasirScreen extends StatelessWidget {
   /// Menutup sesi; mengembalikan true hanya bila sesi
   /// BENAR-BENAR tertutup di daftar terbaru shell
   /// (v0.55.0) — lembar sukses bergantung pada ini.
-  final bool Function(SesiKasir sesi, int tunaiFisik, int pengeluaranLaci, String catatan) onTutup;
+  final bool Function(SesiKasir sesi, int tunaiFisik, int pengeluaranLaci, int potonganQris, String catatan) onTutup;
 
   /// Cetak laporan tutup kasir dari lembar sukses
   /// (v0.44.0). Null = lembar sukses tidak ditampilkan
@@ -78,7 +78,7 @@ class SesiKasirScreen extends StatelessWidget {
               context,
               sesi: s,
               ringkasan: ringkasSesi(sesi: s, transactions: transactions, expenses: expenses),
-              onTutup: (f, l, c) => onTutup(s, f, l, c),
+              onTutup: (f, l, p, c) => onTutup(s, f, l, p, c),
               onCetakLaporan: onCetakLaporan,
             ),
             child: const Text('Tutup Kasir'),
@@ -115,7 +115,7 @@ class SesiKasirScreen extends StatelessWidget {
                 context,
                 sesi: terbuka,
                 ringkasan: ringkasSesi(sesi: terbuka, transactions: transactions, expenses: expenses),
-                onTutup: (f, l, c) => onTutup(terbuka, f, l, c),
+                onTutup: (f, l, p, c) => onTutup(terbuka, f, l, p, c),
                 onCetakLaporan: onCetakLaporan,
               ),
             ),
@@ -208,7 +208,7 @@ class SesiKasirScreen extends StatelessWidget {
             ),
           const SizedBox(height: AppSpacing.lg),
           Text(
-            'Catatan: sesi kasir tersimpan di perangkat ini dan ikut sinkron ke perangkat lain. Uang yang seharusnya di laci = modal awal + penjualan tunai − pengeluaran dari laci. Angka sesi dihitung sejak kasir dibuka; angka Beranda dihitung per hari (pukul 00.00–24.00) — keduanya bisa berbeda bila ada penjualan sebelum kasir dibuka atau sesi melewati tengah malam.',
+            'Catatan: sesi kasir tersimpan di perangkat ini dan ikut sinkron ke perangkat lain. Uang yang seharusnya di laci = modal awal + penjualan tunai − pengeluaran dari laci. QRIS bersih = penjualan QRIS − potongan QRIS, masuk rekening, tidak masuk laci. Angka sesi dihitung sejak kasir dibuka; angka Beranda dihitung per hari (pukul 00.00–24.00) — keduanya bisa berbeda bila ada penjualan sebelum kasir dibuka atau sesi melewati tengah malam.',
             style: AppText.caption.copyWith(color: AppColors.muted),
           ),
         ],
@@ -323,11 +323,19 @@ class DetailSesiScreen extends StatelessWidget {
                 BarisNilai(label: 'Hitung fisik kasir', nilai: rupiah(sesi.tunaiFisik ?? 0)),
                 const GarisTipis(),
                 BarisNilai(
-                  label: 'Selisih',
+                  label: 'Selisih laci',
                   nilai: sel == 0 ? 'Pas' : rupiah(sel),
                   tebal: true,
                   warnaNilai: sel == 0 ? AppColors.accentDark : (sel > 0 ? AppColors.warning : AppColors.danger),
                 ),
+                if (r.totalQris > 0 || (sesi.potonganQris ?? 0) > 0) ...[
+                  const GarisTipis(),
+                  BarisNilai(label: 'Potongan QRIS', nilai: rupiah(sesi.potonganQris ?? 0)),
+                  const GarisTipis(),
+                  BarisNilai(label: 'QRIS bersih masuk rekening', catatan: 'QRIS − potongan', nilai: rupiah(sesi.qrisBersih(r))),
+                  const GarisTipis(),
+                  BarisNilai(label: 'Total keseluruhan', catatan: 'Seharusnya di laci + QRIS bersih', nilai: rupiah(sesi.totalKeseluruhan(r)), tebal: true),
+                ],
               ],
             ),
           ),
@@ -603,15 +611,27 @@ class _ChipNominalBukaKasir extends StatelessWidget {
 /// Pengeluaran dari laci terisi awal dari pengeluaran
 /// tercatat; kasir boleh membetulkan (mis. ada yang dibayar
 /// lewat transfer). Selisih tampil langsung saat mengetik.
+///
+/// QRIS ikut terkalkulasi di bagian bawah (v0.59.0,
+/// permintaan klien 20 Des): isian Potongan QRIS terisi
+/// awal perkiraan 0,7% penjualan QRIS (bebas diubah/
+/// dikosongkan), QRIS bersih masuk rekening, dan Total
+/// keseluruhan = seharusnya di laci + QRIS bersih.
+/// Selisih tetap murni soal uang tunai di laci. Bila
+/// penjualan QRIS Rp0, bagian QRIS disembunyikan supaya
+/// lembar tetap ringkas.
 Future<void> showTutupKasirSheet(
   BuildContext context, {
   required SesiKasir sesi,
   required RingkasanSesi ringkasan,
-  required bool Function(int tunaiFisik, int pengeluaranLaci, String catatan) onTutup,
+  required bool Function(int tunaiFisik, int pengeluaranLaci, int potonganQris, String catatan) onTutup,
   Future<String?> Function(SesiKasir sesi, RingkasanSesi ringkasan)? onCetakLaporan,
 }) async {
   final fisikCtrl = TextEditingController();
   final keluarCtrl = TextEditingController(text: ThousandsFormatter.format(ringkasan.totalPengeluaran));
+  final potonganCtrl = TextEditingController(
+    text: ringkasan.totalQris > 0 ? ThousandsFormatter.format(perkiraanPotonganQris(ringkasan.totalQris)) : '',
+  );
   final catatanCtrl = TextEditingController();
   String? error;
   var simpanDitekan = false;
@@ -624,8 +644,11 @@ Future<void> showTutupKasirSheet(
       builder: (ctx, setSheet) {
         final fisik = bacaRp(fisikCtrl);
         final keluar = bacaRp(keluarCtrl) ?? 0;
+        final potongan = bacaRp(potonganCtrl) ?? 0;
         final seharusnya = sesi.modalAwal + ringkasan.totalTunai - keluar;
         final sel = fisik == null ? null : fisik - seharusnya;
+        final qrisBersih = ringkasan.totalQris - potongan;
+        final totalKeseluruhan = seharusnya + qrisBersih;
         return FormSheet(
           title: 'Tutup Kasir',
           errorText: error,
@@ -636,7 +659,7 @@ Future<void> showTutupKasirSheet(
               return;
             }
             simpanDitekan = true;
-            berhasilTutup = onTutup(fisik, keluar, catatanCtrl.text.trim());
+            berhasilTutup = onTutup(fisik, keluar, potongan, catatanCtrl.text.trim());
             Navigator.of(ctx).pop();
           },
           children: [
@@ -662,6 +685,17 @@ Future<void> showTutupKasirSheet(
               decoration: const InputDecoration(prefixText: 'Rp ', hintText: 'Terisi dari catatan pengeluaran — betulkan bila perlu'),
               onChanged: (_) => setSheet(() {}),
             ),
+            if (ringkasan.totalQris > 0) ...[
+              const SizedBox(height: AppSpacing.lg),
+              const FormLabel('Potongan QRIS (Rp)'),
+              TextField(
+                controller: potonganCtrl,
+                keyboardType: TextInputType.number,
+                inputFormatters: const [ThousandsFormatter()],
+                decoration: const InputDecoration(prefixText: 'Rp ', hintText: 'Perkiraan 0,7% — betulkan sesuai potongan sebenarnya'),
+                onChanged: (_) => setSheet(() {}),
+              ),
+            ],
             const SizedBox(height: AppSpacing.md),
             Container(
               padding: const EdgeInsets.all(AppSpacing.md),
@@ -689,13 +723,31 @@ Future<void> showTutupKasirSheet(
                   const SizedBox(height: AppSpacing.xs),
                   Text(
                     sel == null
-                        ? 'Selisih tampil setelah uang fisik diisi.'
-                        : (sel == 0 ? 'Selisih: Pas — tidak ada selisih.' : (sel > 0 ? 'Selisih: Lebih ${rupiah(sel)}' : 'Selisih: Kurang ${rupiah(-sel)}')),
+                        ? 'Selisih laci tampil setelah uang fisik diisi.'
+                        : (sel == 0 ? 'Selisih laci: Pas — tidak ada selisih.' : (sel > 0 ? 'Selisih laci: Lebih ${rupiah(sel)}' : 'Selisih laci: Kurang ${rupiah(-sel)}')),
                     style: AppText.body.copyWith(
                       fontWeight: FontWeight.w700,
                       color: sel == null ? AppColors.muted : (sel == 0 ? AppColors.accentDark : (sel > 0 ? AppColors.warning : AppColors.danger)),
                     ),
                   ),
+                  if (ringkasan.totalQris > 0) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    const GarisTipis(),
+                    const SizedBox(height: AppSpacing.md),
+                    Text('QRIS bersih masuk rekening: ${rupiah(qrisBersih)}', style: AppText.body.copyWith(fontWeight: FontWeight.w600, color: AppColors.ink)),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      'QRIS ${rupiah(ringkasan.totalQris)} − potongan ${rupiah(potongan)}',
+                      style: AppText.caption.copyWith(color: AppColors.muted),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    Text('Total keseluruhan: ${rupiah(totalKeseluruhan)}', style: AppText.body.copyWith(fontWeight: FontWeight.w800, color: AppColors.ink)),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      'Seharusnya di laci ${rupiah(seharusnya)} + QRIS bersih ${rupiah(qrisBersih)}',
+                      style: AppText.caption.copyWith(color: AppColors.muted),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -711,7 +763,7 @@ Future<void> showTutupKasirSheet(
       },
     ),
   );
-  disposeControllersLater([fisikCtrl, keluarCtrl, catatanCtrl]);
+  disposeControllersLater([fisikCtrl, keluarCtrl, potonganCtrl, catatanCtrl]);
   // Lembar sukses (v0.44.0): hanya bila sesi BENAR-BENAR
   // tertutup di daftar terbaru shell (v0.55.0) — bukan
   // sekadar objek sesi yang dipegang lembar ini, yang bisa

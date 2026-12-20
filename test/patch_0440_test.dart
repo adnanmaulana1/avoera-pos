@@ -53,7 +53,7 @@ void main() {
 
   Widget bungkusPemicu({
     required SesiKasir sesi,
-    required bool Function(int, int, String) onTutup,
+    required bool Function(int, int, int, String) onTutup,
     Future<String?> Function(SesiKasir, RingkasanSesi)? onCetakLaporan,
   }) {
     return MaterialApp(
@@ -71,7 +71,7 @@ void main() {
     );
   }
 
-  bool Function(int, int, String) penutup(SesiKasir sesi) => (fisik, keluar, catatan) {
+  bool Function(int, int, int, String) penutup(SesiKasir sesi) => (fisik, keluar, potongan, catatan) {
         sesi.ditutupPada = DateTime(2026, 12, 10, 21, 0);
         sesi.tunaiFisik = fisik;
         sesi.pengeluaranLaci = keluar;
