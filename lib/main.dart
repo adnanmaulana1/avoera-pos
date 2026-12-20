@@ -1052,8 +1052,23 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _jadwalkanSinkron();
   }
 
-  void _menuChanged() {
-    setState(() {});
+  /// [hasil] = menu hasil editor (v0.60.0): diganti ke
+  /// daftar HIDUP berdasarkan id. Editor bisa terbuka
+  /// melewati sinkron berkala yang mengganti _menus dengan
+  /// objek segar — mengubah objek lama yang dipegang editor
+  /// saja membuat simpan hilang diam-diam (laporan klien
+  /// 20 Des: tambah bahan per varian tidak tersimpan).
+  void _menuChanged([MenuItem? hasil]) {
+    setState(() {
+      if (hasil != null) {
+        final i = _menus.indexWhere((m) => m.id == hasil.id);
+        if (i >= 0) {
+          _menus[i] = hasil;
+        } else {
+          _menus.add(hasil);
+        }
+      }
+    });
     LocalStore.saveMenus(_menus);
     _daftarkanKategoriMenu();
     _tandaiKotor('menus');
@@ -1084,7 +1099,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void _deleteMenu(MenuItem m) {
     if (m.fotoUrl != null) _antreHapusFoto(pathFotoMenu(_settings.businessKey.trim(), m.id));
     setState(() {
-      _menus.remove(m);
+      _menus.removeWhere((x) => x.id == m.id);
       _cart.removeWhere((c) => c.menu.id == m.id);
     });
     _simpanDraft();

@@ -40,7 +40,7 @@ class KelolaMenuScreen extends StatefulWidget {
   /// Bahan untuk editor resep di formulir menu.
   final List<Ingredient> ingredients;
   final ValueChanged<MenuItem> onAdd;
-  final VoidCallback onChanged;
+  final ValueChanged<MenuItem> onChanged;
   final ValueChanged<MenuItem> onDelete;
 
   /// true = dipakai sebagai isi layar Produk (tanpa Scaffold/AppBar
@@ -216,13 +216,28 @@ Future<VarianMenu?> showVarianEditor(
   // Salinan kerja resep (asli hanya berubah saat disimpan).
   final resep = <RecipeLine>[for (final r in awal?.resep ?? const <RecipeLine>[]) RecipeLine(ingredientId: r.ingredientId, qty: r.qty)];
   String? error;
+  // Penjaga buang perubahan (v0.60.0): editor varian dulu
+  // tidak punya GuardBack — bahan yang sudah diinput hilang
+  // diam-diam bila lembar ditutup lewat X/tombol kembali.
+  String snapshotVarian() => [
+        namaCtrl.text,
+        hargaCtrl.text,
+        ojolCtrl.text,
+        kemasanDICtrl.text,
+        kemasanTACtrl.text,
+        wasteCtrl.text,
+        resep.map((r) => '${r.ingredientId}:${r.qty}').join(','),
+      ].join('|');
+  final awalSnapshot = snapshotVarian();
   final hasil = await showAppSheet<VarianMenu>(
     context: context,
     isScrollControlled: true,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setSheet) {
         int bacaRp(TextEditingController c) => int.tryParse(c.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
-        return FormSheet(
+        return GuardBack(
+          dirty: () => snapshotVarian() != awalSnapshot,
+          child: FormSheet(
           title: awal == null ? 'Tambah Varian' : 'Ubah Varian',
           showClose: true,
           saveLabel: awal == null ? 'Simpan Varian' : 'Simpan Perubahan',
@@ -335,6 +350,7 @@ Future<VarianMenu?> showVarianEditor(
               ),
             ],
           ],
+          ),
         );
       },
     ),
@@ -347,7 +363,7 @@ Future<void> showMenuEditor(
   BuildContext context, {
   MenuItem? initial,
   required ValueChanged<MenuItem> onAdd,
-  required VoidCallback onChanged,
+  required ValueChanged<MenuItem> onChanged,
   required ValueChanged<MenuItem> onDelete,
   List<Ingredient> ingredients = const [],
   List<MenuItem> allMenus = const [],
@@ -622,7 +638,11 @@ Future<void> showMenuEditor(
                 item.recipe = resep;
                 item.bundle = isiBundle;
                 item.varian = daftarVarian;
-                onChanged();
+                // Hasil edit diserahkan ke induk untuk diganti
+                // berdasarkan id di daftar hidup (v0.60.0) —
+                // objek ini bisa sudah yatim bila sinkron
+                // mengganti daftar menu selagi editor terbuka.
+                onChanged(item);
               }
               Navigator.of(ctx).pop();
             },

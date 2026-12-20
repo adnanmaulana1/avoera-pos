@@ -38,7 +38,7 @@ class ProdukScreen extends StatefulWidget {
 
   final List<MenuItem> menus;
   final ValueChanged<MenuItem> onAdd;
-  final VoidCallback onChanged;
+  final ValueChanged<MenuItem> onChanged;
   final ValueChanged<MenuItem> onDelete;
   final String branchName;
   final List<Ingredient> ingredients;

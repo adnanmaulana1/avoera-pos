@@ -96,7 +96,7 @@ void main() {
             body: ProdukScreen(
                 menus: seedMenus(),
                 onAdd: (_) {},
-                onChanged: () {},
+                onChanged: (_) {},
                 onDelete: (_) {},
                 branchName: 'Cabang Utama',
                 ingredients: seedIngredients(),

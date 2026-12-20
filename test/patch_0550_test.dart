@@ -650,7 +650,7 @@ void main() {
           body: ProdukScreen(
             menus: seedMenus(),
             onAdd: (_) {},
-            onChanged: () {},
+            onChanged: (_) {},
             onDelete: (_) {},
             branchName: 'Avorea Cafe & Resto',
             ingredients: seedIngredients(),
