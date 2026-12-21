@@ -54,6 +54,7 @@ class PengaturanScreen extends StatelessWidget {
     this.onOpenStruk,
     this.onResetTotal,
     this.onHapusSemuaMenu,
+    this.onOpenResetPenjualan,
     this.jumlahKasir = 0,
     this.onOpenKelolaKasir,
     this.kodeUsaha = '',
@@ -155,6 +156,13 @@ class PengaturanScreen extends StatelessWidget {
   /// Hapus Semua Menu saja (v0.37.0): menu & resep hilang,
   /// transaksi/bahan/laporan utuh. Beda dengan Reset Total.
   final void Function()? onHapusSemuaMenu;
+
+  /// Reset Penjualan (v0.61.0, permintaan klien 21 Des
+  /// 2026): hapus transaksi dalam rentang tanggal pilihan.
+  /// Pintu halamannya; null = baris tidak tampil. Hanya
+  /// terpasang di Pengaturan penuh Owner/Superadmin —
+  /// kasir memakai PengaturanKasirScreen terpisah.
+  final VoidCallback? onOpenResetPenjualan;
 
   /// Kelola Kasir login PIN (v0.50.0): jumlah akun kasir +
   /// pintunya. Null = baris tidak tampil (konstruksi lama).
@@ -549,7 +557,7 @@ class PengaturanScreen extends StatelessWidget {
             ),
           ),
         ],
-        if (onResetTotal != null || onHapusSemuaMenu != null || onKeluarUsaha != null) ...[
+        if (onResetTotal != null || onHapusSemuaMenu != null || onKeluarUsaha != null || onOpenResetPenjualan != null) ...[
           const SizedBox(height: AppSpacing.xl),
           const SectionTitle('Zona Berbahaya'),
           const SizedBox(height: AppSpacing.sm),
@@ -577,6 +585,44 @@ class PengaturanScreen extends StatelessWidget {
                             Text('Keluar dari Usaha', style: AppText.body.copyWith(fontWeight: FontWeight.w600, color: AppColors.warning)),
                             Text(
                               'Hapus data usaha dari perangkat ini saja dan kembali ke layar pilihan. Data di awan TIDAK terhapus — usaha tetap jalan di perangkat lain.',
+                              style: AppText.caption.copyWith(color: AppColors.muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Icon(Ikon.chevron_right, size: 20, color: AppColors.muted),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+          ],
+          if (onOpenResetPenjualan != null) ...[
+            AppCard(
+              padding: EdgeInsets.zero,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                onTap: onOpenResetPenjualan,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.md),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(color: AppColors.danger.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(AppRadius.sm)),
+                        child: Icon(Ikon.restart_alt_outlined, size: 20, color: AppColors.danger),
+                      ),
+                      const SizedBox(width: AppSpacing.lg),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Reset Penjualan', style: AppText.body.copyWith(fontWeight: FontWeight.w600, color: AppColors.danger)),
+                            Text(
+                              'Hapus transaksi penjualan dalam rentang tanggal pilihan. Stok bahan dari penjualan yang terhapus dikembalikan.',
                               style: AppText.caption.copyWith(color: AppColors.muted),
                             ),
                           ],

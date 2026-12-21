@@ -7,13 +7,13 @@ import 'package:avoera_pos/ikon.dart';
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.60.0';
+const appVersion = '0.61.0';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 107;
+const appBuild = 108;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -47,9 +47,11 @@ class AppSettings {
     Map<String, Map<String, int>>? warnaTema,
     List<String>? menuCategories,
     List<String>? cabangTerhapus,
+    List<String>? txTerhapus,
   })  : branches = branches ?? [Branch(id: 'c1', name: 'Cabang Utama')],
         menuCategories = menuCategories ?? [],
         cabangTerhapus = cabangTerhapus ?? [],
+        txTerhapus = txTerhapus ?? [],
         warnaTema = warnaTema ?? {'terang': {}, 'gelap': {}};
   String businessName;
   String businessAddress;
@@ -144,6 +146,17 @@ class AppSettings {
   /// walau transaksinya masih ada.
   List<String> cabangTerhapus;
 
+  /// Uuid transaksi yang SENGAJA dihapus lewat Reset
+  /// Penjualan (v0.61.0, permintaan klien 21 Des 2026).
+  /// Penanda ini ikut sinkron lewat baris pengaturan +
+  /// baris penanda di avoera_items dan hanya boleh
+  /// bertambah: transaksi berpenanda disaring keluar dari
+  /// hasil gabungan di semua perangkat dan baris awannya
+  /// dihapus, jadi salinan perangkat lain tidak bisa
+  /// menghidupkannya lagi. Pola yang sama dengan
+  /// [cabangTerhapus].
+  List<String> txTerhapus;
+
   Branch get activeBranch => branches.firstWhere((b) => b.id == activeBranchId, orElse: () => branches.first);
 
   Map<String, dynamic> toJson() => {
@@ -174,6 +187,7 @@ class AppSettings {
         'businessPhotoKotor': businessPhotoKotor,
         'menuCategories': menuCategories,
         'cabangTerhapus': cabangTerhapus,
+        'txTerhapus': txTerhapus,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) {
@@ -210,6 +224,7 @@ class AppSettings {
         // Data lama belum punya kunci ini → kosong (bawaan).
         menuCategories: (j['menuCategories'] as List?)?.map((e) => e.toString()).toList(),
         cabangTerhapus: (j['cabangTerhapus'] as List?)?.map((e) => e.toString()).toList(),
+        txTerhapus: (j['txTerhapus'] as List?)?.map((e) => e.toString()).toList(),
         versiAmbangMargin: (j['versiAmbangMargin'] as num?)?.toInt() ?? 0,
       );
   // Migrasi ambang margin (v0.30.0): data yang belum punya
@@ -1230,6 +1245,69 @@ class TxRecord {
         jenis: j['jenis'] as String? ?? '',
         namaKasir: j['namaKasir'] as String? ?? '',
       );
+}
+
+/// Kunci unik transaksi lintas perangkat (uuid; data lama
+/// memakai id tampilan).
+String kunciTx(TxRecord t) => t.uuid.isEmpty ? t.id : t.uuid;
+
+/// Apakah waktu transaksi masuk rentang tanggal inklusif
+/// [dari]–[sampai] (hari terakhir dihitung penuh sampai
+/// 23:59). Dipakai Reset Penjualan (v0.61.0).
+bool txDalamRentangTanggal(DateTime at, DateTime dari, DateTime sampai) {
+  final awal = DateTime(dari.year, dari.month, dari.day);
+  final akhir = DateTime(sampai.year, sampai.month, sampai.day).add(const Duration(days: 1));
+  return !at.isBefore(awal) && at.isBefore(akhir);
+}
+
+/// Pratinjau Reset Penjualan (v0.61.0): transaksi dalam
+/// rentang terbagi status, supaya yang menghapus tahu persis
+/// yang akan hilang sebelum konfirmasi.
+class RingkasanResetPenjualan {
+  const RingkasanResetPenjualan({required this.daftar, required this.perStatus});
+
+  /// Transaksi dalam rentang (semua status, semua cabang).
+  final List<TxRecord> daftar;
+
+  /// Status → (jumlah transaksi, total Rp).
+  final Map<String, ({int jumlah, int total})> perStatus;
+
+  int get jumlah => daftar.length;
+  int get total => daftar.fold(0, (a, t) => a + t.total);
+}
+
+RingkasanResetPenjualan ringkasResetPenjualan(List<TxRecord> transactions, DateTime dari, DateTime sampai) {
+  final daftar = [for (final t in transactions) if (txDalamRentangTanggal(t.at, dari, sampai)) t];
+  final perStatus = <String, ({int jumlah, int total})>{};
+  for (final t in daftar) {
+    final lama = perStatus[t.status] ?? (jumlah: 0, total: 0);
+    perStatus[t.status] = (jumlah: lama.jumlah + 1, total: lama.total + t.total);
+  }
+  return RingkasanResetPenjualan(daftar: daftar, perStatus: perStatus);
+}
+
+/// Bahan yang harus DIKEMBALIKAN ke stok bila [daftar]
+/// transaksi dihapus lewat Reset Penjualan (v0.61.0):
+/// hanya transaksi 'Lunas' — stoknya memang terpotong saat
+/// checkout. Batal/Refund sudah mengembalikan stoknya saat
+/// status diubah, jadi tidak dikembalikan dobel; Belum
+/// bayar tidak pernah dibuat checkout. Resep mengikuti
+/// varian yang terjual (nama varian dari keterangan baris),
+/// sama seperti pengembalian stok Batal/Refund. Bahan yang
+/// sudah tidak ada dilewati pemanggil dengan aman.
+Map<String, double> kebutuhanKembaliReset(List<TxRecord> daftar, List<MenuItem> menus, List<Ingredient> ingredients) {
+  final kebutuhan = <String, double>{};
+  for (final tx in daftar) {
+    if (tx.status != 'Lunas') continue;
+    for (final l in tx.lines) {
+      final menu = menus.where((m) => m.name == l.nama).firstOrNull;
+      if (menu == null) continue;
+      kebutuhanBahan(menu, menus, ingredients: ingredients, namaVarian: namaVarianDariTeks(l.keterangan)).forEach((idBahan, qty) {
+        kebutuhan[idBahan] = (kebutuhan[idBahan] ?? 0) + qty * l.qty;
+      });
+    }
+  }
+  return kebutuhan;
 }
 
 // ---------- Margin per menu (Laporan Margin Tipis, v0.15.0) ----------

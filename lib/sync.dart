@@ -296,6 +296,31 @@ const sublistBarisEkstra = ['promos', 'expenses', 'hutang', 'mutasi', 'sesi', 'd
 /// lain menggabung dan mengunggahnya kembali).
 const jenisPenandaHapus = 'hapus';
 
+/// Awalan id penanda hapus transaksi di `avoera_items`
+/// (v0.61.0, Reset Penjualan): id penandanya
+/// `transaksi:<uuid>`. Gabungan ekstra versi lama mengabaikan
+/// penanda berawalan ini (sublist-nya tidak dikenal) dan
+/// tidak pernah menghapus barisnya, jadi penanda aman dari
+/// perangkat yang belum update.
+const awalanPenandaTx = 'transaksi:';
+
+/// Gabungan transaksi lokal + server dengan penanda hapus
+/// Reset Penjualan (v0.61.0, fungsi murni): transaksi
+/// berpenanda [terhapus] dibuang dari DUA sumber — salinan
+/// perangkat lain yang masih memegangnya tidak bisa
+/// menghidupkannya lagi di perangkat ini. Id sama: salinan
+/// server menang (perilaku lama). Hasil terurut waktu.
+List<TxRecord> gabungTransaksi(List<TxRecord> lokal, List<TxRecord> server, Set<String> terhapus) {
+  final hasil = <String, TxRecord>{};
+  for (final t in lokal) {
+    if (!terhapus.contains(kunciTx(t))) hasil[kunciTx(t)] = t;
+  }
+  for (final t in server) {
+    if (!terhapus.contains(kunciTx(t))) hasil[kunciTx(t)] = t;
+  }
+  return hasil.values.toList()..sort((a, b) => a.at.compareTo(b.at));
+}
+
 /// Hasil gabungan baris (v0.53.0): data gabungan siap
 /// diterapkan shell, baris yang harus di-upsert, baris yang
 /// harus dihapus, dan cermin blob untuk perangkat versi
@@ -667,6 +692,7 @@ class HasilSinkron {
     required this.rincian,
     required this.dikenalBaru,
     this.extras,
+    this.txTerhapus = const {},
   });
   final List<MenuItem> menus;
   final List<Ingredient> ingredients;
@@ -678,6 +704,12 @@ class HasilSinkron {
   /// diminta, atau tarikan blob gagal (data lokal dibiarkan).
   final DataEkstra? extras;
   final String ringkasan;
+
+  /// Gabungan penanda hapus transaksi (Reset Penjualan
+  /// v0.61.0) dari perangkat ini + pengaturan server +
+  /// baris penanda avoera_items. Shell menyimpannya ke
+  /// pengaturan lokal; penanda hanya boleh bertambah.
+  final Set<String> txTerhapus;
 
   /// Hasil per tabel (untuk halaman Status Sinkronisasi):
   /// mana yang berhasil terkirim, mana yang gagal + sebabnya.
@@ -1057,6 +1089,71 @@ Future<HasilSinkron> _kerjakanSinkron(
         'updated_at': sekarang,
       };
 
+  // ---------- PENANDA HAPUS TRANSAKSI (Reset Penjualan
+  // v0.61.0): ditarik SEBELUM unggah apa pun. Tanpa ini,
+  // perangkat yang masih memegang salinan transaksi yang
+  // sudah direset perangkat lain akan mengunggahnya balik
+  // pada sinkron ini juga (transaksi diunggah utuh tiap
+  // sinkron) dan resetnya bangkit lagi. Penanda digabung
+  // dari tiga sumber: pengaturan lokal, pengaturan server,
+  // dan baris penanda avoera_items (yang terakhir tahan
+  // terhadap unggahan pengaturan perangkat versi lama yang
+  // belum mengenal field txTerhapus).
+  Map<String, dynamic>? pengaturanServer;
+  var pengaturanTarikGagal = false;
+  try {
+    final rows = await client.from('avoera_settings').select('data').eq('business_key', kode).eq('id', 'main');
+    pengaturanServer = rows.isEmpty ? null : (rows.first['data'] as Map).cast<String, dynamic>();
+  } catch (_) {
+    pengaturanTarikGagal = true;
+  }
+  final penandaTxServer = <String>{};
+  try {
+    final rows = await client.from('avoera_items').select('id').eq('business_key', kode).eq('jenis', jenisPenandaHapus);
+    for (final r in rows) {
+      final id = r['id'] as String? ?? '';
+      if (id.startsWith(awalanPenandaTx)) penandaTxServer.add(id.substring(awalanPenandaTx.length));
+    }
+  } catch (_) {
+    // Tabel baris tidak terjangkau: penanda pengaturan tetap
+    // bekerja; baris penanda menyusul sinkron berikutnya.
+  }
+  final txTerhapusSet = <String>{
+    ...settings.txTerhapus,
+    ...((pengaturanServer?['txTerhapus'] as List?)?.map((e) => e.toString()) ?? const <String>[]),
+    ...penandaTxServer,
+  };
+  if (!tarikDulu && txTerhapusSet.isNotEmpty) {
+    try {
+      // Baris transaksi berpenanda dihapus dari awan dan
+      // penanda yang belum ada barisnya dipasang, supaya
+      // penghapusan menyebar dan tidak bangkit lagi.
+      final daftar = txTerhapusSet.toList();
+      for (var i = 0; i < daftar.length; i += 200) {
+        final potong = daftar.sublist(i, i + 200 > daftar.length ? daftar.length : i + 200);
+        await client.from('avoera_transactions').delete().eq('business_key', kode).inFilter('uuid', potong);
+      }
+      final belumAdaPenanda = txTerhapusSet.difference(penandaTxServer).toList();
+      if (belumAdaPenanda.isNotEmpty) {
+        await client.from('avoera_items').upsert([
+          for (final u in belumAdaPenanda)
+            {
+              'business_key': kode,
+              'jenis': jenisPenandaHapus,
+              'id': '$awalanPenandaTx$u',
+              'data': {'diubahPada': sekarang},
+              'updated_at': sekarang,
+            },
+        ]);
+      }
+    } catch (e) {
+      // Diamkan — penanda lokal tetap menyaring gabungan
+      // perangkat ini dan dicoba lagi sinkron berikutnya.
+      // ignore: avoid_print
+      print('Bersihkan transaksi terhapus gagal: $e');
+    }
+  }
+
   // ---------- BERSIHKAN HANTU: baris server yang sudah
   // dihapus di perangkat ini dihapus juga dari server, SEBELUM
   // unggah & tarik — kalau tidak, gabungan akan
@@ -1149,8 +1246,16 @@ Future<HasilSinkron> _kerjakanSinkron(
   await unggah('branches', 'Cabang', 'avoera_branches', [for (final b in branches) barisData(b.id, b.toJson())]);
   await unggah('menus', 'Menu', 'avoera_menus', [for (final m in menus) barisData(m.id, m.toJson())]);
   await unggah('ingredients', 'Bahan', 'avoera_ingredients', [for (final i in ingredients) barisData(i.id, i.toJson())]);
-  await unggah('transactions', 'Transaksi', 'avoera_transactions', barisTx(transactions));
-  await unggah('settings', 'Pengaturan', 'avoera_settings', [barisData('main', _pengaturanAman(settings))], walauKosong: true);
+  await unggah('transactions', 'Transaksi', 'avoera_transactions', barisTx([for (final t in transactions) if (!txTerhapusSet.contains(kunciTx(t))) t]));
+  // Pengaturan yang diunggah membawa gabungan penanda hapus
+  // transaksi, walau pengaturan lokal perangkat ini belum
+  // sempat diperbarui shell dari hasil sinkron ini.
+  final pengaturanUnggah = _pengaturanAman(settings)..['txTerhapus'] = txTerhapusSet.toList();
+  await unggah('settings', 'Pengaturan', 'avoera_settings', [barisData('main', pengaturanUnggah)], walauKosong: true);
+  if (pengaturanTarikGagal && (rincian['settings']?.berhasil ?? false)) {
+    rincian['settings']!.berhasil = false;
+    rincian['settings']!.galat = 'tarik pengaturan gagal';
+  }
 
   // ---------- TARIK & GABUNG (per tabel juga dijaga: tarik yang
   // gagal memakai data lokal apa adanya) ----------
@@ -1203,15 +1308,14 @@ Future<HasilSinkron> _kerjakanSinkron(
   // mengambil baris pertama tanpa saringan bisa tertukar.
   // Ditarik SEBELUM gabungan cabang karena penanda cabang
   // terhapus (v0.24.0) ikut menentukan hasil gabungan.
-  final pengaturanJson = await ambil('settings', 'avoera_settings', idSaja: 'main');
-  final pengaturanServer = (pengaturanJson == null || pengaturanJson.isEmpty) ? null : pengaturanJson.first;
+  // Baris pengaturan sudah ditarik di awal (penanda hapus
+  // transaksi harus diketahui sebelum unggah).
   final cabangJson = await ambil('branches', 'avoera_branches');
   final cabangGabung = cabangJson == null ? branches : gabung(branches, [for (final j in cabangJson) Branch.fromJson(j)], (b) => b.id);
   final txJson = await ambil('transactions', 'avoera_transactions');
   final txGabung = txJson == null
-      ? transactions
-      : (gabung(transactions, [for (final j in txJson) TxRecord.fromJson(j)], (t) => t.uuid.isEmpty ? t.id : t.uuid)
-        ..sort((a, b) => a.at.compareTo(b.at)));
+      ? [for (final t in transactions) if (!txTerhapusSet.contains(kunciTx(t))) t]
+      : gabungTransaksi(transactions, [for (final j in txJson) TxRecord.fromJson(j)], txTerhapusSet);
 
   // Penanda cabang terhapus = gabungan penanda lokal + server
   // (penanda hanya boleh bertambah). Cabang berpenanda disaring
@@ -1348,6 +1452,7 @@ Future<HasilSinkron> _kerjakanSinkron(
     transactions: txGabung,
     pengaturanServer: pengaturanServer,
     extras: ekstraGabung,
+    txTerhapus: txTerhapusSet,
     rincian: daftar,
     dikenalBaru: dikenalBaru,
     ringkasan: gagal == 0

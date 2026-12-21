@@ -25,6 +25,7 @@ import 'screens/laporan_screen.dart';
 import 'screens/stok_screen.dart';
 import 'screens/opname_screen.dart';
 import 'screens/pengaturan_screen.dart';
+import 'screens/reset_penjualan_screen.dart';
 import 'screens/warna_tema_screen.dart';
 import 'screens/resep_screen.dart';
 import 'screens/kelola_menu_screen.dart';
@@ -1094,6 +1095,62 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _tandaiKotor('menus');
     _jadwalkanSinkron();
     if (mounted) tampilToast(context, 'Semua menu dihapus. Transaksi dan laporan tetap aman.', icon: Ikon.delete_outline);
+  }
+
+  /// Pintu Reset Penjualan (v0.61.0, permintaan klien 21
+  /// Des 2026) dari Zona Berbahaya Pengaturan penuh —
+  /// kasir biasa tidak pernah sampai sini (Pengaturan
+  /// terbatasnya terpisah), pagar di sini jaring kedua.
+  Future<void> _openResetPenjualan() async {
+    if (_kasirBiasa) return;
+    final terhapus = await Navigator.of(context).push<int>(
+      MaterialPageRoute(
+        builder: (_) => ResetPenjualanScreen(transactions: _transactions, onReset: _resetPenjualan),
+      ),
+    );
+    if (!mounted || terhapus == null || terhapus == 0) return;
+    tampilToast(
+      context,
+      '$terhapus transaksi terhapus. Stok bahan penjualan itu sudah dikembalikan.',
+      icon: Ikon.restart_alt_outlined,
+      durasi: const Duration(seconds: 5),
+    );
+  }
+
+  /// Reset Penjualan (v0.61.0): hapus transaksi rentang
+  /// inklusif [dari]–[sampai] (semua cabang) dari perangkat
+  /// ini, pasang penanda hapusnya supaya penghapusan
+  /// menyebar ke perangkat lain + awan dan tidak bangkit
+  /// lagi, dan kembalikan stok bahan penjualan Lunas yang
+  /// terhapus (mutasi 'reset'). Menu, bahan, sesi,
+  /// pengeluaran/pemasukan, akun, pengaturan tidak disentuh.
+  /// Mengembalikan jumlah transaksi yang terhapus.
+  int _resetPenjualan(DateTime dari, DateTime sampai) {
+    if (_kasirBiasa) return 0;
+    final target = ringkasResetPenjualan(_transactions, dari, sampai).daftar;
+    if (target.isEmpty) return 0;
+    final kunciTarget = {for (final t in target) kunciTx(t)};
+    final kembali = kebutuhanKembaliReset(target, _menus, _ingredients);
+    setState(() {
+      _transactions = [for (final t in _transactions) if (!kunciTarget.contains(kunciTx(t))) t];
+      _settings.txTerhapus = {..._settings.txTerhapus, ...kunciTarget}.toList();
+      for (final ing in _ingredients) {
+        final qty = kembali[ing.id];
+        if (qty != null && qty > 0) {
+          ing.stock += qty;
+          _catatMutasi(ing, 'reset', qty, catatan: 'Stok kembali — reset penjualan');
+        }
+      }
+    });
+    LocalStore.saveTransactions(_transactions);
+    LocalStore.saveIngredients(_ingredients);
+    LocalStore.saveSettings(_settings);
+    _tandaiKotor('transactions');
+    _tandaiKotor('ingredients');
+    _tandaiKotor('settings');
+    _jadwalkanSinkron();
+    _periksaStokNotifikasi();
+    return target.length;
   }
 
   void _deleteMenu(MenuItem m) {
@@ -3138,6 +3195,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         _menus = hasil.menus;
         _ingredients = hasil.ingredients;
         _transactions = hasil.transactions;
+        // Penanda hapus transaksi (Reset Penjualan v0.61.0):
+        // gabungan dari semua perangkat, hanya bertambah.
+        if (hasil.txTerhapus.isNotEmpty) {
+          _settings.txTerhapus = {..._settings.txTerhapus, ...hasil.txTerhapus}.toList();
+        }
         _settings.branches = hasil.branches;
         if (!_settings.branches.any((b) => b.id == _settings.activeBranchId)) {
           _settings.activeBranchId = _settings.branches.first.id;
@@ -3168,6 +3230,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           // semua perangkat — penanda hanya boleh bertambah.
           final srvTerhapus = (srv['cabangTerhapus'] as List?)?.map((e) => e.toString()) ?? const <String>[];
           _settings.cabangTerhapus = {..._settings.cabangTerhapus, ...srvTerhapus}.toList();
+          final srvTxTerhapus = (srv['txTerhapus'] as List?)?.map((e) => e.toString()) ?? const <String>[];
+          _settings.txTerhapus = {..._settings.txTerhapus, ...srvTxTerhapus}.toList();
           if (tarikDulu) {
             // Gabung usaha dari perangkat baru (v0.54.0):
             // pengaturan usaha diambil utuh dari awan —
@@ -3962,6 +4026,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onOpenStruk: _openDesainStruk,
         onResetTotal: _resetTotal,
         onHapusSemuaMenu: _hapusSemuaMenu,
+        onOpenResetPenjualan: _openResetPenjualan,
         jumlahKasir: _kasir.length,
         onOpenKelolaKasir: _openKelolaKasir,
         jumlahPerangkatAktif: _loginPerangkat.where((c) => c.aktif).length,
