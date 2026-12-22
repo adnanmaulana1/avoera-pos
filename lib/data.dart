@@ -7,13 +7,13 @@ import 'package:avoera_pos/ikon.dart';
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.61.0';
+const appVersion = '0.62.0';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 108;
+const appBuild = 109;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -48,10 +48,12 @@ class AppSettings {
     List<String>? menuCategories,
     List<String>? cabangTerhapus,
     List<String>? txTerhapus,
+    List<String>? bahanTerhapus,
   })  : branches = branches ?? [Branch(id: 'c1', name: 'Cabang Utama')],
         menuCategories = menuCategories ?? [],
         cabangTerhapus = cabangTerhapus ?? [],
         txTerhapus = txTerhapus ?? [],
+        bahanTerhapus = bahanTerhapus ?? [],
         warnaTema = warnaTema ?? {'terang': {}, 'gelap': {}};
   String businessName;
   String businessAddress;
@@ -157,6 +159,15 @@ class AppSettings {
   /// [cabangTerhapus].
   List<String> txTerhapus;
 
+  /// Id bahan yang SENGAJA dihapus (v0.62.0). Penanda ini
+  /// ikut sinkron lewat pengaturan + baris penanda
+  /// avoera_items dan hanya boleh bertambah: bahan
+  /// berpenanda disaring keluar dari gabungan semua
+  /// perangkat dan baris awannya dihapus, jadi unggahan
+  /// perangkat lama tidak menghidupkannya lagi. Pola yang
+  /// sama dengan [txTerhapus].
+  List<String> bahanTerhapus;
+
   Branch get activeBranch => branches.firstWhere((b) => b.id == activeBranchId, orElse: () => branches.first);
 
   Map<String, dynamic> toJson() => {
@@ -188,6 +199,7 @@ class AppSettings {
         'menuCategories': menuCategories,
         'cabangTerhapus': cabangTerhapus,
         'txTerhapus': txTerhapus,
+        'bahanTerhapus': bahanTerhapus,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) {
@@ -225,6 +237,7 @@ class AppSettings {
         menuCategories: (j['menuCategories'] as List?)?.map((e) => e.toString()).toList(),
         cabangTerhapus: (j['cabangTerhapus'] as List?)?.map((e) => e.toString()).toList(),
         txTerhapus: (j['txTerhapus'] as List?)?.map((e) => e.toString()).toList(),
+        bahanTerhapus: (j['bahanTerhapus'] as List?)?.map((e) => e.toString()).toList(),
         versiAmbangMargin: (j['versiAmbangMargin'] as num?)?.toInt() ?? 0,
       );
   // Migrasi ambang margin (v0.30.0): data yang belum punya
@@ -270,6 +283,29 @@ String rupiah(int value) {
     buf.write(s[i]);
   }
   return buf.toString();
+}
+
+/// Harga per satuan dari TOTAL harga beli (v0.62.0):
+/// klien memasukkan harga satu pak (Rp750.000 untuk 500
+/// cup) sebagai harga per pcs, nilai pembelian meledak
+/// 500×. Jalan total: isi totalnya, aplikasi membagi.
+/// 0 bila jumlah/total tidak masuk akal.
+int hargaPerSatuanDariTotal(int total, double jumlah) {
+  if (total <= 0 || jumlah <= 0) return 0;
+  return (total / jumlah).round();
+}
+
+/// Harga per satuan kelihatan janggal? (v0.62.0) Lonjakan
+/// 5× atau lebih dari harga sebelumnya, atau harga satuan
+/// kecil (pcs/butir) yang sangat besar tanpa pembanding —
+/// pola harga pak yang dimasukkan sebagai harga per pcs.
+/// Ini hanya pemicu peringatan, bukan larangan simpan.
+bool hargaSatuanJanggal({required int baru, required int lama, required String unit}) {
+  if (baru <= 0) return false;
+  if (lama > 0 && (baru >= lama * 5 || baru * 5 <= lama)) return true;
+  final u = unit.trim().toLowerCase();
+  if (lama <= 0 && (u == 'pcs' || u == 'butir') && baru >= 50000) return true;
+  return false;
 }
 
 /// Format ringkas untuk sumbu grafik: 1500000 → '1,5 jt',
@@ -954,9 +990,20 @@ enum StockStatus { aman, kritis, habis }
 enum StatusSinkron { belumDiatur, menyinkron, tersinkron, gagal }
 
 class Ingredient {
-  Ingredient({String? id, required this.name, required this.stock, required this.unit, required this.minStock, required this.maxStock, this.costPerUnit = 0, String? satuanResep})
-      : id = id ?? 'b${name.hashCode.abs()}',
-        satuanResep = (satuanResep == null || satuanResep.isEmpty) ? unit : satuanResep;
+  Ingredient({
+    String? id,
+    required this.name,
+    required this.stock,
+    required this.unit,
+    required this.minStock,
+    required this.maxStock,
+    this.costPerUnit = 0,
+    String? satuanResep,
+    List<String>? mutasiDiterapkan,
+    this.diubahPada,
+  })  : id = id ?? 'b${name.hashCode.abs()}',
+        satuanResep = (satuanResep == null || satuanResep.isEmpty) ? unit : satuanResep,
+        mutasiDiterapkan = mutasiDiterapkan ?? <String>[];
 
   /// Id stabil untuk sinkronisasi (data lama diturunkan dari nama).
   final String id;
@@ -977,6 +1024,36 @@ class Ingredient {
   /// resep (permintaan Adnan 2026-11-15). 0 = belum diisi.
   int costPerUnit;
 
+  /// Id mutasi stok yang SUDAH tercermin di [stock] bahan
+  /// ini (v0.62.0). Inilah kunci gabungan stok antar
+  /// perangkat berbasis delta: mutasi dari perangkat lain
+  /// yang belum ada di daftar ini diterapkan ke stok,
+  /// bukan menimpa stok dengan nilai mutlak basi — akar
+  /// "barang masuk hilang selang beberapa detik" (klien
+  /// 22 Des: masuk +9 kg lalu +1 kg dari stok basi, hasil
+  /// akhir malah stok basi +1). Kosong = data lama sebelum
+  /// v0.62.0 / tulisan perangkat lama; gabungan
+  /// memperlakukannya sebagai "semua mutasi yang dikenal
+  /// sudah tercermin" lalu menyemai daftarnya.
+  List<String> mutasiDiterapkan;
+
+  /// Cap terakhir kolom bahan (nama/satuan/batas/harga/
+  /// satuan resep) diubah — penentu pemenang kolom saat
+  /// dua perangkat mengedit bahan yang sama. Stok TIDAK
+  /// memakai cap ini (stok digabung per delta mutasi).
+  /// Null = data lama.
+  DateTime? diubahPada;
+
+  /// Tandai mutasi [idMutasi] sudah tercermin di stok.
+  /// Daftar dibatasi supaya JSON bahan tidak membengkak;
+  /// mutasi sendiri dibatasi 800 terbaru.
+  void tandaiMutasi(String idMutasi) {
+    if (!mutasiDiterapkan.contains(idMutasi)) mutasiDiterapkan.add(idMutasi);
+    if (mutasiDiterapkan.length > 1600) {
+      mutasiDiterapkan.removeRange(0, mutasiDiterapkan.length - 1600);
+    }
+  }
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
@@ -986,6 +1063,8 @@ class Ingredient {
         'maxStock': maxStock,
         'costPerUnit': costPerUnit,
         'satuanResep': satuanResep,
+        'mutasiDiterapkan': mutasiDiterapkan,
+        if (diubahPada != null) 'diubahPada': diubahPada!.toUtc().toIso8601String(),
       };
 
   factory Ingredient.fromJson(Map<String, dynamic> j) => Ingredient(
@@ -997,6 +1076,8 @@ class Ingredient {
         maxStock: (j['maxStock'] as num).toDouble(),
         costPerUnit: (j['costPerUnit'] as num?)?.toInt() ?? 0,
         satuanResep: j['satuanResep'] as String?,
+        mutasiDiterapkan: (j['mutasiDiterapkan'] as List?)?.map((e) => e.toString()).toList(),
+        diubahPada: DateTime.tryParse(j['diubahPada'] as String? ?? ''),
       );
   StockStatus get status {
     if (stock <= 0) return StockStatus.habis;
@@ -2292,11 +2373,17 @@ HasilLabaRugi hitungLabaRugi({
     }
     for (final l in t.lines) {
       final m = menuPerNama[l.nama];
-      if (m == null || kebutuhanBahan(m, menus).isEmpty) {
+      // Nama varian dari keterangan baris (v0.62.0): tanpa ini
+      // menu bervarian selalu terlihat "tanpa resep" (resep
+      // tingkat menu memang kosong pada Model B) dan HPP laba
+      // rugi jadi Rp0 walau resep varian sudah diinput —
+      // laporan klien 22 Des.
+      final namaVarian = namaVarianDariTeks(l.keterangan);
+      if (m == null || kebutuhanBahan(m, menus, ingredients: ingredients, namaVarian: namaVarian).isEmpty) {
         takDikenal++;
         continue;
       }
-      hpp += hppMenu(m, menus, ingredients) * l.qty;
+      hpp += hppMenu(m, menus, ingredients, namaVarian: namaVarian) * l.qty;
     }
   }
 
@@ -2810,6 +2897,144 @@ List<RekapArusStok> ringkasArusStok(List<MutasiStok> mutasi, {required DateTime 
       .toList()
     ..sort((a, b) => a.nama.compareTo(b.nama));
   return hasil;
+}
+
+// ---------- Laporan Penjualan per Kategori & per Faktur ----------
+
+/// Satu baris menu/varian dalam Laporan Penjualan per
+/// Kategori (v0.62.0, permintaan klien 22 Des meniru
+/// contoh PDF mereka).
+class BarisKategoriPenjualan {
+  BarisKategoriPenjualan({required this.label, required this.terjual, required this.total});
+  final String label;
+  final int terjual;
+  final int total;
+}
+
+/// Satu kategori + baris menu/variannya + subtotalnya.
+class KelompokKategoriPenjualan {
+  KelompokKategoriPenjualan({required this.kategori, required this.baris});
+  final String kategori;
+  final List<BarisKategoriPenjualan> baris;
+  int get terjual => baris.fold(0, (a, b) => a + b.terjual);
+  int get subtotal => baris.fold(0, (a, b) => a + b.total);
+}
+
+class HasilPenjualanPerKategori {
+  HasilPenjualanPerKategori({required this.kelompok, required this.totalPenjualan, required this.totalTerjual, required this.jumlahTransaksi});
+  final List<KelompokKategoriPenjualan> kelompok;
+  final int totalPenjualan;
+  final int totalTerjual;
+  final int jumlahTransaksi;
+}
+
+/// Ringkas penjualan LUNAS per kategori menu → menu/varian
+/// (terjual + total), subtotal kategori, total penjualan.
+/// Varian terpisah barisnya ("Alpukat Original Small").
+/// Menu yang sudah dihapus masuk kategori "Lainnya";
+/// transaksi lama tanpa rincian item masuk baris "Tanpa
+/// rincian item" supaya totalnya tetap cocok dengan
+/// omzet. Periode inklusif per hari, cabang kosong ikut
+/// semua cabang (pola laporan lain).
+HasilPenjualanPerKategori ringkasPenjualanPerKategori({
+  required List<TxRecord> transactions,
+  required List<MenuItem> menus,
+  required String branchId,
+  required DateTime dari,
+  required DateTime sampai,
+}) {
+  final awal = DateTime(dari.year, dari.month, dari.day);
+  final akhir = DateTime(sampai.year, sampai.month, sampai.day).add(const Duration(days: 1));
+  bool diCabang(String b) => b.isEmpty || b == branchId;
+  final menuPerNama = <String, MenuItem>{};
+  for (final m in menus) {
+    menuPerNama.putIfAbsent(m.name, () => m);
+  }
+  // Urutan kategori mengikuti urutan kemunculan di daftar
+  // menu; kategori tak dikenal di belakang.
+  final urutanKategori = <String>[];
+  for (final m in menus) {
+    if (!urutanKategori.contains(m.category)) urutanKategori.add(m.category);
+  }
+
+  final perKategori = <String, Map<String, ({int terjual, int total})>>{};
+  var totalPenjualan = 0;
+  var totalTerjual = 0;
+  var jumlahTransaksi = 0;
+  void tambah(String kategori, String label, int qty, int total) {
+    final perLabel = perKategori[kategori] ??= {};
+    final lama = perLabel[label];
+    perLabel[label] = (terjual: (lama?.terjual ?? 0) + qty, total: (lama?.total ?? 0) + total);
+    totalTerjual += qty;
+    totalPenjualan += total;
+  }
+
+  for (final t in transactions) {
+    if (t.status != 'Lunas' || !diCabang(t.branchId) || t.at.isBefore(awal) || !t.at.isBefore(akhir)) continue;
+    jumlahTransaksi++;
+    if (t.lines.isEmpty) {
+      tambah('Lainnya', 'Tanpa rincian item', t.items, t.total);
+      continue;
+    }
+    for (final l in t.lines) {
+      final m = menuPerNama[l.nama];
+      final kategori = m?.category ?? 'Lainnya';
+      final namaVarian = namaVarianDariTeks(l.keterangan);
+      final varianCocok = m != null && namaVarian.isNotEmpty && m.varianDariNama(namaVarian) != null;
+      final label = varianCocok ? '${l.nama} $namaVarian' : l.nama;
+      tambah(kategori, label, l.qty, l.total);
+    }
+  }
+
+  final kategoriTerurut = perKategori.keys.toList()
+    ..sort((a, b) {
+      final ia = urutanKategori.indexOf(a);
+      final ib = urutanKategori.indexOf(b);
+      if (ia >= 0 && ib >= 0) return ia.compareTo(ib);
+      if (ia >= 0) return -1;
+      if (ib >= 0) return 1;
+      return a.compareTo(b);
+    });
+  return HasilPenjualanPerKategori(
+    kelompok: [
+      for (final kategori in kategoriTerurut)
+        KelompokKategoriPenjualan(
+          kategori: kategori,
+          baris: [
+            for (final e in (perKategori[kategori]!.entries.toList()..sort((a, b) => b.value.total.compareTo(a.value.total))))
+              BarisKategoriPenjualan(label: e.key, terjual: e.value.terjual, total: e.value.total),
+          ],
+        ),
+    ],
+    totalPenjualan: totalPenjualan,
+    totalTerjual: totalTerjual,
+    jumlahTransaksi: jumlahTransaksi,
+  );
+}
+
+/// Daftar transaksi per faktur dalam periode (v0.62.0),
+/// urut waktu naik, semua status tampil dengan statusnya.
+/// [totalLunas] hanya menjumlah yang Lunas.
+({List<TxRecord> daftar, int totalLunas, int jumlahLunas}) daftarFakturPenjualan({
+  required List<TxRecord> transactions,
+  required String branchId,
+  required DateTime dari,
+  required DateTime sampai,
+}) {
+  final awal = DateTime(dari.year, dari.month, dari.day);
+  final akhir = DateTime(sampai.year, sampai.month, sampai.day).add(const Duration(days: 1));
+  bool diCabang(String b) => b.isEmpty || b == branchId;
+  final daftar = transactions.where((t) => diCabang(t.branchId) && !t.at.isBefore(awal) && t.at.isBefore(akhir)).toList()
+    ..sort((a, b) => a.at.compareTo(b.at));
+  var totalLunas = 0;
+  var jumlahLunas = 0;
+  for (final t in daftar) {
+    if (t.status == 'Lunas') {
+      totalLunas += t.total;
+      jumlahLunas++;
+    }
+  }
+  return (daftar: daftar, totalLunas: totalLunas, jumlahLunas: jumlahLunas);
 }
 
 /// Hasil hitung Laporan Pembelian: semua mutasi barang masuk

@@ -590,7 +590,17 @@ BoxDecoration cardDecoration({
   );
 }
 
+/// Angka stok untuk tampilan (v0.62.0): maksimal 3 desimal,
+/// nol ekor dibuang, koma desimal Indonesia. Tanpa ini sisa
+/// float tampil apa adanya ("5,279999999999999 kg" di foto
+/// klien 22 Des).
 String stockText(double v) {
-  if (v == v.roundToDouble()) return v.toInt().toString();
-  return v.toString().replaceAll('.', ',');
+  final bulat = (v * 1000).round() / 1000;
+  if (bulat == bulat.roundToDouble()) return bulat.toInt().toString();
+  var t = bulat.toStringAsFixed(3);
+  while (t.endsWith('0')) {
+    t = t.substring(0, t.length - 1);
+  }
+  if (t.endsWith('.')) t = t.substring(0, t.length - 1);
+  return t.replaceAll('.', ',');
 }

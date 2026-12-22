@@ -40,8 +40,8 @@ class _PembelianScreenState extends State<PembelianScreen> {
         ringkasan: r.toString().trim(),
         kepala: const ['Tanggal', 'Bahan', 'Jumlah', 'Nilai'],
         baris: [
-          for (final (m, nilai) in hasil.entri) [labelTgl(m.waktu), m.namaBahan, '${teksStok(m.jumlah)} ${m.satuan}', '$nilai'],
-          ['TOTAL', '', '', '${hasil.totalNilai}'],
+          for (final (m, nilai) in hasil.entri) [labelTgl(m.waktu), m.namaBahan, '${teksStok(m.jumlah)} ${m.satuan}', rupiah(nilai)],
+          ['TOTAL', '', '', rupiah(hasil.totalNilai)],
         ],
         catatan: 'Dari catatan barang masuk gudang. Nilai memakai harga pokok bahan saat ini.',
       );

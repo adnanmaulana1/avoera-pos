@@ -304,6 +304,13 @@ const jenisPenandaHapus = 'hapus';
 /// perangkat yang belum update.
 const awalanPenandaTx = 'transaksi:';
 
+/// Awalan id penanda hapus bahan di `avoera_items`
+/// (v0.62.0): id penandanya `bahan:<id bahan>`. Sama seperti
+/// penanda transaksi: perangkat lama mengabaikannya dan
+/// tidak pernah menghapus barisnya, jadi bahan yang dihapus
+/// tidak bangkit dari unggahan perangkat lama.
+const awalanPenandaBahan = 'bahan:';
+
 /// Gabungan transaksi lokal + server dengan penanda hapus
 /// Reset Penjualan (v0.61.0, fungsi murni): transaksi
 /// berpenanda [terhapus] dibuang dari DUA sumber — salinan
@@ -319,6 +326,200 @@ List<TxRecord> gabungTransaksi(List<TxRecord> lokal, List<TxRecord> server, Set<
     if (!terhapus.contains(kunciTx(t))) hasil[kunciTx(t)] = t;
   }
   return hasil.values.toList()..sort((a, b) => a.at.compareTo(b.at));
+}
+
+/// Gabungan bahan lokal + server berbasis DELTA mutasi
+/// (v0.62.0, fungsi murni). Sebelumnya stok adalah nilai
+/// mutlak dan penulis terakhir menang: perangkat A masuk
+/// +9 kg (stok 5,28 → 14,28), perangkat B yang masih
+/// memegang stok basi 5,28 masuk +1 kg lalu sinkron —
+/// stok akhir 6,28, yang +9 hilang walau mutasinya
+/// tercatat (laporan klien 22 Des 10:39).
+///
+/// Sekarang tiap bahan mengingat id mutasi yang sudah
+/// tercermin di stoknya ([Ingredient.mutasiDiterapkan]).
+/// Stok gabungan = stok satu sisi + delta mutasi sisi
+/// lain yang belum tercermin di sisi itu, jadi tulisan
+/// bersamaan dua perangkat dua-duanya nempel: contoh di
+/// atas hasilnya 15,28. Mutasi yang sama (id sama) tidak
+/// pernah diterapkan dua kali, dan barang masuk dobel
+/// persis (bahan/jumlah/stokSesudah/catatan sama dalam
+/// 2 menit — kejadian +7 kg dua kali 20 Des) dihitung
+/// sekali.
+///
+/// Data lama / tulisan perangkat lama (mutasiDiterapkan
+/// kosong): dianggap semua mutasi yang dikenal sudah
+/// tercermin di stoknya, lalu daftarnya disemai dari
+/// gabungan ini. Bila dua-duanya lama DAN rantai
+/// stokSesudah mutasinya patah (bukti tulisan bersamaan
+/// yang saling menimpa), stok dibangun ulang dari dasar
+/// mutasi tertua + semua delta unik — itu memulihkan
+/// +9 yang hilang pada kejadian klien. Batasnya: mutasi
+/// yang hilang dari tengah riwayat (pangkas 800) membuat
+/// pembangunan ulang tidak bisa dipercaya; rantai yang
+/// utuh tidak pernah dibangun ulang.
+///
+/// Kolom selain stok (nama/satuan/batas/harga/satuan
+/// resep) dimenangkan cap [Ingredient.diubahPada]
+/// terbaru; sama-sama lama → lokal menang (perilaku
+/// unggah-dulu yang lama). Bahan berpenanda [terhapus]
+/// dibuang dari dua sumber.
+List<Ingredient> gabungBahan({
+  required List<Ingredient> lokal,
+  required List<Ingredient> server,
+  required List<MutasiStok> mutasi,
+  Set<String> terhapus = const {},
+  Map<String, DateTime> waktuHapus = const {},
+}) {
+  const eps = 0.000001;
+  // Mutasi per bahan, urut waktu naik.
+  final perBahan = <String, List<MutasiStok>>{};
+  for (final m in mutasi) {
+    (perBahan[m.ingredientId] ??= []).add(m);
+  }
+  for (final daftar in perBahan.values) {
+    daftar.sort((a, b) => a.waktu.compareTo(b.waktu));
+  }
+
+  // Delta efektif per id mutasi: barang masuk dobel persis
+  // dalam 2 menit (input yang sama tercatat dua kali)
+  // delta keduanya 0 supaya stok tidak mengganda.
+  final delta = <String, double>{};
+  perBahan.forEach((_, daftar) {
+    MutasiStok? sebelumnya;
+    for (final m in daftar) {
+      var d = m.jumlah;
+      final s = sebelumnya;
+      if (s != null &&
+          m.jenis == 'masuk' &&
+          s.jenis == 'masuk' &&
+          (m.jumlah - s.jumlah).abs() < eps &&
+          (m.stokSesudah - s.stokSesudah).abs() < eps &&
+          m.catatan == s.catatan &&
+          m.waktu.difference(s.waktu).inSeconds.abs() <= 120) {
+        d = 0;
+      } else {
+        sebelumnya = m;
+      }
+      delta[m.id] = d;
+    }
+  });
+
+  Ingredient salinDari(Ingredient sumber, double stok, List<String> diterapkan) => Ingredient(
+        id: sumber.id,
+        name: sumber.name,
+        stock: stok,
+        unit: sumber.unit,
+        minStock: sumber.minStock,
+        maxStock: sumber.maxStock,
+        costPerUnit: sumber.costPerUnit,
+        satuanResep: sumber.satuanResep,
+        mutasiDiterapkan: diterapkan,
+        diubahPada: sumber.diubahPada,
+      );
+
+  final serverPerId = {for (final i in server) i.id: i};
+  final hasil = <Ingredient>[];
+  final sudah = <String>{};
+
+  void proses(Ingredient? lo, Ingredient? sv) {
+    final acuan = lo ?? sv!;
+    if (terhapus.contains(acuan.id)) {
+      // Bahan yang ditambah LAGI sesudah dihapus (id sama,
+      // mis. nama sama) hidup lagi: cap diubahPada-nya lebih
+      // baru dari waktu penanda hapus. Salinan basi perangkat
+      // lama capnya kosong/lebih tua — tetap dibuang.
+      final waktu = waktuHapus[acuan.id];
+      final hidupLagi = waktu != null &&
+          [lo?.diubahPada, sv?.diubahPada].any((t) => t != null && t.isAfter(waktu));
+      if (!hidupLagi) return;
+    }
+    final daftarMutasi = perBahan[acuan.id] ?? const <MutasiStok>[];
+    final dikenal = {for (final m in daftarMutasi) m.id};
+
+    // Satu sisi saja: pakai apa adanya, semai daftar
+    // mutasi yang dikenal supaya sinkron berikutnya bisa
+    // membedakan delta baru. Mutasi dikenal yang belum
+    // tercermin (dari perangkat ketiga) diterapkan.
+    if (lo == null || sv == null) {
+      final satu = acuan;
+      var stok = satu.stock;
+      final diterapkan = {...satu.mutasiDiterapkan};
+      if (diterapkan.isNotEmpty) {
+        for (final m in daftarMutasi) {
+          if (!diterapkan.contains(m.id)) stok += delta[m.id] ?? m.jumlah;
+        }
+      }
+      diterapkan.addAll(dikenal);
+      hasil.add(salinDari(satu, stok, diterapkan.toList()));
+      return;
+    }
+
+    final loLama = lo.mutasiDiterapkan.isEmpty;
+    final svLama = sv.mutasiDiterapkan.isEmpty;
+    final loSet = loLama ? {...dikenal} : {...lo.mutasiDiterapkan};
+    final svSet = svLama ? {...dikenal} : {...sv.mutasiDiterapkan};
+
+    double jumlahDelta(Set<String> ids) {
+      var total = 0.0;
+      for (final id in ids) {
+        total += delta[id] ?? 0;
+      }
+      return total;
+    }
+
+    final double stok;
+    if (loLama && svLama) {
+      // Dua-duanya data lama: periksa rantai stokSesudah.
+      // Rantai patah = tulisan bersamaan saling menimpa;
+      // bangun ulang dari dasar mutasi tertua.
+      var patah = false;
+      for (var i = 1; i < daftarMutasi.length; i++) {
+        final dasarBerikut = daftarMutasi[i].stokSesudah - daftarMutasi[i].jumlah;
+        if ((dasarBerikut - daftarMutasi[i - 1].stokSesudah).abs() > 0.001) {
+          // Dobel masuk persis juga mematahkan rantai tapi
+          // bukan kehilangan stok — delta-nya sudah 0 di
+          // peta delta, pembangunan ulang tetap benar.
+          patah = true;
+          break;
+        }
+      }
+      if (patah && daftarMutasi.isNotEmpty) {
+        final dasar = daftarMutasi.first.stokSesudah - daftarMutasi.first.jumlah;
+        stok = dasar + jumlahDelta(dikenal);
+      } else {
+        stok = sv.stock;
+      }
+    } else if (loLama) {
+      // Lokal tulisan lama, server sudah delta: dasar
+      // server + delta yang hanya dikenal lokal-lama
+      // (semua mutasi dikenal) belum tercermin di server.
+      stok = sv.stock + jumlahDelta(loSet.difference(svSet));
+    } else if (svLama) {
+      stok = lo.stock + jumlahDelta(svSet.difference(loSet));
+    } else {
+      // Dua-duanya delta: simetris, dua-duanya nempel.
+      stok = lo.stock + jumlahDelta(svSet.difference(loSet));
+    }
+
+    // Kolom selain stok: cap ubah terbaru menang.
+    final capLo = lo.diubahPada;
+    final capSv = sv.diubahPada;
+    final pemenangKolom = (capSv != null && (capLo == null || capSv.isAfter(capLo))) ? sv : lo;
+    final diterapkan = {...loSet, ...svSet, ...dikenal}.toList();
+    final gabung = salinDari(pemenangKolom, stok, diterapkan);
+    gabung.diubahPada = (capLo != null && capSv != null) ? (capLo.isAfter(capSv) ? capLo : capSv) : (capLo ?? capSv);
+    hasil.add(gabung);
+  }
+
+  for (final lo in lokal) {
+    sudah.add(lo.id);
+    proses(lo, serverPerId[lo.id]);
+  }
+  for (final sv in server) {
+    if (!sudah.contains(sv.id)) proses(null, sv);
+  }
+  return hasil;
 }
 
 /// Hasil gabungan baris (v0.53.0): data gabungan siap
@@ -502,7 +703,11 @@ HasilGabungBaris gabungBarisEkstra({
       var b = bl[id];
       final tanda = penanda['$sub:$id'];
       final lKotor = l != null && kotorSub.contains(id);
-      final lHapus = l == null && s != null && dikenalSub.contains(id);
+      // Dikenal perangkat ini tapi sudah tidak ada di lokal
+      // = dihapus di sini (v0.62.0: potret boleh kosong —
+      // pengeluaran lama "Grab Barang" bangkit lagi karena
+      // hapusnya hanya diakui bila potret memuatnya).
+      final lHapus = l == null && dikenalSub.contains(id) && (s != null || r != null || b != null);
       final rBerubah = r != null && !_samaIsiItem(r, s);
       var bBerubah = b != null && !_samaIsiItem(b, s);
 
@@ -553,7 +758,7 @@ HasilGabungBaris gabungBarisEkstra({
         antreUpsert(sub, id, menang);
         if (tanda != null) hapusBaris.add((jenis: jenisPenandaHapus, id: '$sub:$id'));
       } else if (lHapus) {
-        if (rBerubah) {
+        if (rBerubah && s != null) {
           // Diedit perangkat lain sesudah potret: edit
           // mengalahkan hapus lokal, item hidup lagi di sini.
           menang = r;
@@ -693,6 +898,7 @@ class HasilSinkron {
     required this.dikenalBaru,
     this.extras,
     this.txTerhapus = const {},
+    this.bahanTerhapus = const {},
   });
   final List<MenuItem> menus;
   final List<Ingredient> ingredients;
@@ -710,6 +916,10 @@ class HasilSinkron {
   /// baris penanda avoera_items. Shell menyimpannya ke
   /// pengaturan lokal; penanda hanya boleh bertambah.
   final Set<String> txTerhapus;
+
+  /// Gabungan penanda hapus bahan (v0.62.0), pola sama
+  /// dengan [txTerhapus]. Shell menyimpannya ke pengaturan.
+  final Set<String> bahanTerhapus;
 
   /// Hasil per tabel (untuk halaman Status Sinkronisasi):
   /// mana yang berhasil terkirim, mana yang gagal + sebabnya.
@@ -1108,11 +1318,20 @@ Future<HasilSinkron> _kerjakanSinkron(
     pengaturanTarikGagal = true;
   }
   final penandaTxServer = <String>{};
+  final penandaBahanServer = <String>{};
+  final waktuHapusBahan = <String, DateTime>{};
   try {
-    final rows = await client.from('avoera_items').select('id').eq('business_key', kode).eq('jenis', jenisPenandaHapus);
+    final rows = await client.from('avoera_items').select('id,data,updated_at').eq('business_key', kode).eq('jenis', jenisPenandaHapus);
     for (final r in rows) {
       final id = r['id'] as String? ?? '';
       if (id.startsWith(awalanPenandaTx)) penandaTxServer.add(id.substring(awalanPenandaTx.length));
+      if (id.startsWith(awalanPenandaBahan)) {
+        final idBahan = id.substring(awalanPenandaBahan.length);
+        penandaBahanServer.add(idBahan);
+        final dataPenanda = (r['data'] as Map?)?.cast<String, dynamic>();
+        final waktu = DateTime.tryParse('${dataPenanda?['diubahPada'] ?? r['updated_at'] ?? ''}');
+        if (waktu != null) waktuHapusBahan[idBahan] = waktu;
+      }
     }
   } catch (_) {
     // Tabel baris tidak terjangkau: penanda pengaturan tetap
@@ -1122,6 +1341,19 @@ Future<HasilSinkron> _kerjakanSinkron(
     ...settings.txTerhapus,
     ...((pengaturanServer?['txTerhapus'] as List?)?.map((e) => e.toString()) ?? const <String>[]),
     ...penandaTxServer,
+  };
+  // Penanda hapus bahan (v0.62.0): gabungan pengaturan
+  // lokal + server + baris penanda + bahan yang pernah
+  // dikenal perangkat ini tapi sudah tidak ada di lokal
+  // (dihapus di sini). Bahan berpenanda tidak diunggah,
+  // dibuang dari gabungan, barisnya dihapus, penandanya
+  // dipasang — hapus bahan menyebar dan tidak bangkit.
+  final bahanTerhapusSet = <String>{
+    ...settings.bahanTerhapus,
+    ...((pengaturanServer?['bahanTerhapus'] as List?)?.map((e) => e.toString()) ?? const <String>[]),
+    ...penandaBahanServer,
+    if (!tarikDulu)
+      ...(dikenal['ingredients'] ?? const <String>{}).difference({for (final i in ingredients) i.id}),
   };
   if (!tarikDulu && txTerhapusSet.isNotEmpty) {
     try {
@@ -1190,7 +1422,9 @@ Future<HasilSinkron> _kerjakanSinkron(
   // muatan awal selesai ditarik (anti-timpa mutlak).
   if (!tarikDulu) {
     await bersihkanHantu('menus', 'avoera_menus', {for (final m in menus) m.id});
-    await bersihkanHantu('ingredients', 'avoera_ingredients', {for (final i in ingredients) i.id});
+    // Bahan TIDAK dibersihkan generik (v0.62.0): baris
+    // bahan berpenanda dihapus + penandanya dipasang
+    // sesudah gabungan delta, di bawah.
   }
   final dikenalCabang = dikenal['branches'] ?? const <String>{};
   if (!tarikDulu && settings.cabangTerhapus.isNotEmpty && dikenalCabang.isNotEmpty) {
@@ -1245,12 +1479,18 @@ Future<HasilSinkron> _kerjakanSinkron(
 
   await unggah('branches', 'Cabang', 'avoera_branches', [for (final b in branches) barisData(b.id, b.toJson())]);
   await unggah('menus', 'Menu', 'avoera_menus', [for (final m in menus) barisData(m.id, m.toJson())]);
-  await unggah('ingredients', 'Bahan', 'avoera_ingredients', [for (final i in ingredients) barisData(i.id, i.toJson())]);
+  // Bahan SENGAJA tidak diunggah utuh di sini (v0.62.0):
+  // stoknya digabung per delta mutasi sesudah mutasi
+  // hasil gabungan diketahui, lalu hasil gabungannya yang
+  // diunggah. Mengunggah nilai mutlak lokal lebih dulu
+  // menimpa stok perangkat lain — akar barang masuk hilang.
   await unggah('transactions', 'Transaksi', 'avoera_transactions', barisTx([for (final t in transactions) if (!txTerhapusSet.contains(kunciTx(t))) t]));
   // Pengaturan yang diunggah membawa gabungan penanda hapus
   // transaksi, walau pengaturan lokal perangkat ini belum
   // sempat diperbarui shell dari hasil sinkron ini.
-  final pengaturanUnggah = _pengaturanAman(settings)..['txTerhapus'] = txTerhapusSet.toList();
+  final pengaturanUnggah = _pengaturanAman(settings)
+    ..['txTerhapus'] = txTerhapusSet.toList()
+    ..['bahanTerhapus'] = bahanTerhapusSet.toList();
   await unggah('settings', 'Pengaturan', 'avoera_settings', [barisData('main', pengaturanUnggah)], walauKosong: true);
   if (pengaturanTarikGagal && (rincian['settings']?.berhasil ?? false)) {
     rincian['settings']!.berhasil = false;
@@ -1301,8 +1541,7 @@ Future<HasilSinkron> _kerjakanSinkron(
     }
   }
   final menuGabung = menuJson == null ? menus : gabung(menus, menuServer, (m) => m.id);
-  final bahanJson = await ambil('ingredients', 'avoera_ingredients');
-  final bahanGabung = bahanJson == null ? ingredients : gabung(ingredients, [for (final j in bahanJson) Ingredient.fromJson(j)], (i) => i.id);
+  // Bahan digabung sesudah data ekstra (mutasi) di bawah.
   // Baris pengaturan WAJIB disaring id 'main': sejak v0.22.0
   // tabel yang sama juga menyimpan baris blob 'extras', dan
   // mengambil baris pertama tanpa saringan bisa tertukar.
@@ -1425,6 +1664,76 @@ Future<HasilSinkron> _kerjakanSinkron(
     }
   }
 
+  // ---------- BAHAN: tarik + gabung delta mutasi + unggah
+  // hasil gabungan (v0.62.0). Mutasi hasil gabungan ekstra
+  // adalah buku besarnya; bila ekstra gagal ditarik, mutasi
+  // lokal dipakai apa adanya dan delta server yang belum
+  // dikenal menyusul sinkron berikutnya.
+  final bahanJson = await ambil('ingredients', 'avoera_ingredients');
+  final mutasiGabung = ekstraGabung?.mutasi ?? extras?.mutasi ?? const <MutasiStok>[];
+  final List<Ingredient> bahanGabung;
+  if (bahanJson == null) {
+    // Tarik gagal: data lokal dibiarkan (tersaring
+    // penanda), TIDAK ada unggahan buta yang bisa menimpa
+    // stok perangkat lain.
+    bahanGabung = [for (final i in ingredients) if (!bahanTerhapusSet.contains(i.id)) i];
+    if (!rincian.containsKey('ingredients')) catat('ingredients', 'Bahan', false, 0, 'tarik bahan gagal');
+  } else {
+    bahanGabung = gabungBahan(
+      lokal: ingredients,
+      server: [for (final j in bahanJson) Ingredient.fromJson(j)],
+      mutasi: mutasiGabung,
+      terhapus: bahanTerhapusSet,
+      waktuHapus: waktuHapusBahan,
+    );
+    // Bahan yang hidup lagi sesudah dihapus (cap lebih baru
+    // dari penanda) keluar dari daftar terhapus: barisnya
+    // jangan dihapus lagi dan penandanya dibersihkan.
+    final hidupLagi = bahanGabung.map((i) => i.id).toSet().intersection(bahanTerhapusSet);
+    if (hidupLagi.isNotEmpty) {
+      bahanTerhapusSet.removeAll(hidupLagi);
+      try {
+        await client
+            .from('avoera_items')
+            .delete()
+            .eq('business_key', kode)
+            .eq('jenis', jenisPenandaHapus)
+            .inFilter('id', [for (final u in hidupLagi) '$awalanPenandaBahan$u']);
+      } catch (_) {
+        // Penanda basi dibersihkan sinkron berikutnya; cap
+        // bahan yang lebih baru tetap memenangkannya.
+      }
+    }
+    await unggah('ingredients', 'Bahan', 'avoera_ingredients', [for (final i in bahanGabung) barisData(i.id, i.toJson())]);
+    if (!tarikDulu && bahanTerhapusSet.isNotEmpty) {
+      try {
+        final daftar = bahanTerhapusSet.toList();
+        for (var i = 0; i < daftar.length; i += 200) {
+          final potong = daftar.sublist(i, i + 200 > daftar.length ? daftar.length : i + 200);
+          await client.from('avoera_ingredients').delete().eq('business_key', kode).inFilter('id', potong);
+        }
+        final belumAdaPenanda = bahanTerhapusSet.difference(penandaBahanServer).toList();
+        if (belumAdaPenanda.isNotEmpty) {
+          await client.from('avoera_items').upsert([
+            for (final u in belumAdaPenanda)
+              {
+                'business_key': kode,
+                'jenis': jenisPenandaHapus,
+                'id': '$awalanPenandaBahan$u',
+                'data': {'diubahPada': sekarang},
+                'updated_at': sekarang,
+              },
+          ]);
+        }
+      } catch (e) {
+        // Diamkan — penanda lokal tetap menyaring gabungan
+        // perangkat ini dan dicoba lagi sinkron berikutnya.
+        // ignore: avoid_print
+        print('Bersihkan bahan terhapus gagal: $e');
+      }
+    }
+  }
+
   // ---------- PERBARUI SEMUA: hasil gabungan diunggah sekali
   // lagi, supaya server persis mencerminkan keadaan gabungan
   // terakhir (permintaan Adnan: tombol 'Perbarui Semua Data').
@@ -1453,6 +1762,7 @@ Future<HasilSinkron> _kerjakanSinkron(
     pengaturanServer: pengaturanServer,
     extras: ekstraGabung,
     txTerhapus: txTerhapusSet,
+    bahanTerhapus: bahanTerhapusSet,
     rincian: daftar,
     dikenalBaru: dikenalBaru,
     ringkasan: gagal == 0

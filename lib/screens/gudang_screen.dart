@@ -143,6 +143,11 @@ Future<void> showBarangMasukSheet(
   final qtyCtrl = TextEditingController();
   final hargaCtrl = TextEditingController();
   final catatanCtrl = TextEditingController();
+  // Cara isi harga (v0.62.0): per satuan seperti dulu, atau
+  // TOTAL harga beli yang dibagi jumlah masuk — jalan
+  // keluar untuk harga pak yang selama ini dimasukkan
+  // sebagai harga per pcs.
+  var hargaTotal = false;
   String? error;
   await showAppSheet<void>(
     context: context,
@@ -154,14 +159,40 @@ Future<void> showBarangMasukSheet(
           showClose: true,
           saveLabel: 'Simpan Barang Masuk',
           errorText: error,
-          onSave: () {
+          onSave: () async {
             final b = bahan;
             final qty = _parseQty(qtyCtrl.text);
             if (b == null) return setSheet(() => error = 'Pilih bahan dulu.');
             if (qty == null || qty <= 0) return setSheet(() => error = 'Jumlah masuk harus lebih dari 0.');
-            final harga = int.tryParse(hargaCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+            final isian = int.tryParse(hargaCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+            final harga = hargaTotal ? hargaPerSatuanDariTotal(isian, qty) : isian;
+            if (hargaTotal && isian > 0 && harga <= 0) {
+              return setSheet(() => error = 'Total harga terlalu kecil untuk jumlah masuk ini.');
+            }
+            // Peringatan harga janggal (v0.62.0): lonjakan
+            // besar dari harga sebelumnya / harga pcs sangat
+            // besar — pola harga pak dimasukkan per pcs.
+            if (hargaSatuanJanggal(baru: harga, lama: b.costPerUnit, unit: b.unit)) {
+              final tetap = await showDialog<bool>(
+                context: ctx,
+                builder: (dctx) => AlertDialog(
+                  title: const Text('Harga Kelihatan Janggal'),
+                  content: Text(
+                    'Harga ${b.name} jadi ${rupiah(harga)} per ${b.unit}'
+                    '${b.costPerUnit > 0 ? ' (sebelumnya ${rupiah(b.costPerUnit)} per ${b.unit})' : ''}. '
+                    'Nilai barang masuk ini ${rupiah((qty * harga).round())}.\n\n'
+                    'Kalau angka yang diisi adalah harga satu pak, pakai pilihan "Total Harga Beli" supaya dibagi jumlahnya.',
+                  ),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.of(dctx).pop(false), child: const Text('Periksa Lagi')),
+                    FilledButton(onPressed: () => Navigator.of(dctx).pop(true), child: const Text('Tetap Simpan')),
+                  ],
+                ),
+              );
+              if (tetap != true || !ctx.mounted) return;
+            }
             onSimpan(b, qty, harga, catatanCtrl.text.trim());
-            Navigator.of(ctx).pop();
+            if (ctx.mounted) Navigator.of(ctx).pop();
           },
           children: [
             const FormLabel('Bahan'),
@@ -172,7 +203,7 @@ Future<void> showBarangMasukSheet(
                 if (pilih != null) {
                   setSheet(() {
                     bahan = pilih;
-                    if (pilih.costPerUnit > 0 && hargaCtrl.text.isEmpty) {
+                    if (!hargaTotal && pilih.costPerUnit > 0 && hargaCtrl.text.isEmpty) {
                       hargaCtrl.text = ThousandsFormatter.format(pilih.costPerUnit);
                     }
                   });
@@ -185,17 +216,45 @@ Future<void> showBarangMasukSheet(
               controller: qtyCtrl,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: InputDecoration(hintText: 'cth. 10', suffixText: bahan?.unit ?? ''),
+              onChanged: (_) => setSheet(() {}),
             ),
             const SizedBox(height: AppSpacing.md),
-            const FormLabel('Harga Beli per Satuan (Rp)'),
+            const FormLabel('Harga Beli'),
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: [
+                AppChip(label: 'Per Satuan', selected: !hargaTotal, onSelected: (_) => setSheet(() => hargaTotal = false)),
+                AppChip(label: 'Total Harga Beli', selected: hargaTotal, onSelected: (_) => setSheet(() => hargaTotal = true)),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
             TextField(
               controller: hargaCtrl,
               keyboardType: TextInputType.number,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly, ThousandsFormatter()],
-              decoration: const InputDecoration(prefixText: 'Rp ', hintText: '0'),
+              decoration: InputDecoration(
+                prefixText: 'Rp ',
+                hintText: '0',
+                labelText: hargaTotal ? 'Total harga beli semua jumlah masuk' : 'Harga beli per ${bahan?.unit ?? 'satuan'}',
+              ),
+              onChanged: (_) => setSheet(() {}),
             ),
             const SizedBox(height: AppSpacing.xs),
-            Text('Harga ini jadi harga beli terbaru bahan — dasar hitung HPP. Kosongkan bila tidak berubah.', style: AppText.small.copyWith(color: AppColors.muted)),
+            Builder(builder: (_) {
+              final qty = _parseQty(qtyCtrl.text) ?? 0;
+              final isian = int.tryParse(hargaCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+              final perSatuan = hargaTotal ? hargaPerSatuanDariTotal(isian, qty) : isian;
+              final satuan = bahan?.unit ?? 'satuan';
+              return Text(
+                hargaTotal
+                    ? (perSatuan > 0
+                        ? 'Terhitung ${rupiah(perSatuan)} per $satuan. Harga per satuan ini yang jadi dasar HPP.'
+                        : 'Isi total harga satu pak/nota, nanti dibagi jumlah masuk jadi harga per $satuan.')
+                    : 'Harga per $satuan ini jadi harga beli terbaru bahan — dasar hitung HPP. Kosongkan bila tidak berubah. Beli satu pak? Pakai "Total Harga Beli".',
+                style: AppText.small.copyWith(color: AppColors.muted),
+              );
+            }),
             const SizedBox(height: AppSpacing.md),
             const FormLabel('Catatan (opsional)'),
             TextField(

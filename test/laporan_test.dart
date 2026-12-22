@@ -73,6 +73,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.descendant(of: find.byType(Drawer), matching: find.text('Laporan')));
     await tester.pumpAndSettle();
+    // Dua baris laporan baru v0.62.0 mendorong Pajak ke
+    // bawah lipatan di layar HP.
+    await tester.scrollUntilVisible(find.text('Laporan Pajak'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('Laporan Pajak'));
+    await tester.pumpAndSettle();
     expect(find.text('Laporan Pajak'), findsOneWidget);
     await tester.tap(find.text('Laporan Pajak'));
     await tester.pumpAndSettle();

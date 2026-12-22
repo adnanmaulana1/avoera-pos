@@ -64,8 +64,8 @@ class PromoScreen extends StatelessWidget {
         ringkasan: r.toString().trim(),
         kepala: const ['Promo', 'Ketentuan', 'Dipakai', 'Total Diskon'],
         baris: [
-          for (final p in promos) [p.nama, deskripsi(p), '${perPromo[p.nama]?.kali ?? 0} kali', '${perPromo[p.nama]?.total ?? 0}'],
-          ['TOTAL DISKON DIBERIKAN', '', '$totalKali kali', '$totalDiskon'],
+          for (final p in promos) [p.nama, deskripsi(p), '${perPromo[p.nama]?.kali ?? 0} kali', rupiah(perPromo[p.nama]?.total ?? 0)],
+          ['TOTAL DISKON DIBERIKAN', '', '$totalKali kali', rupiah(totalDiskon)],
         ],
         catatan: 'Pemakaian dihitung dari transaksi tercatat yang memakai promo.',
       );

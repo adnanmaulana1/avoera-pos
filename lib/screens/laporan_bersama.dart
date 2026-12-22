@@ -201,12 +201,9 @@ class KartuHero extends StatelessWidget {
   }
 }
 
-/// Nilai stok untuk tampilan: bilangan bulat tanpa desimal,
-/// pecahan dengan maksimal 1 desimal (selaras stockText).
-String teksStok(double v) {
-  if (v == v.roundToDouble()) return '${v.toInt()}';
-  return v.toStringAsFixed(1).replaceAll('.', ',');
-}
+/// Nilai stok untuk tampilan: sama persis dengan stockText
+/// (maksimal 3 desimal, tanpa ekor float — v0.62.0).
+String teksStok(double v) => stockText(v);
 
 /// Format bertanda untuk perubahan stok: +5 / -2,5 / 0.
 String teksStokBertanda(double v) {

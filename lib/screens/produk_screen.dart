@@ -290,7 +290,7 @@ class _ProdukScreenState extends State<ProdukScreen> {
       judul: 'Daftar Produk',
       ringkasan: ringkasan.toString().trim(),
       kepala: const ['Produk', 'Kategori', 'SKU', 'Harga'],
-      baris: [for (final m in semua) [m.name, m.category, skuOf(m), '${m.price}']],
+      baris: [for (final m in semua) [m.name, m.category, skuOf(m), rupiah(m.hargaTampil)]],
     );
   }
 

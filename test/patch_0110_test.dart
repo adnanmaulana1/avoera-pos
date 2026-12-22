@@ -451,6 +451,8 @@ void main() {
         onOpenPembelian: () {},
         onOpenHutang: () {},
         onOpenPromo: () {},
+        onOpenPerKategori: () {},
+        onOpenPerFaktur: () {},
       )));
       await tester.pump();
       expect(find.text('Segera'), findsNothing);

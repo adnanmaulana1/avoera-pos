@@ -122,28 +122,65 @@ class FormSheet extends StatelessWidget {
   }
 }
 
-String _teksTakaran(double v) => v == v.roundToDouble() ? '${v.round()}' : '$v'.replaceAll('.', ',');
+String _teksTakaran(double v) => stockText(v);
 
 /// Dialog minta takaran bahan (dipakai editor resep menu &
 /// varian): angka desimal koma diterima, null = batal.
-Future<double?> tanyaTakaranResep(BuildContext context, String judul, double awalQty) async {
+/// Bila [bahan] diberikan, dialog menunjukkan konversi ke
+/// satuan stok + biaya per porsi secara langsung dan
+/// memperingatkan takaran besar dalam kg/liter (v0.62.0:
+/// klien menulis 5 maksudnya gram, terbaca 5 kg/porsi
+/// karena satuan resep bahannya kg).
+Future<double?> tanyaTakaranResep(BuildContext context, String judul, double awalQty, {Ingredient? bahan}) async {
   final ctrl = TextEditingController(text: awalQty == 0 ? '' : _teksTakaran(awalQty));
   final hasil = await showDialog<double>(
     context: context,
-    builder: (dctx) => AlertDialog(
-      title: Text(judul),
-      content: TextField(
-        controller: ctrl,
-        autofocus: true,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
-        decoration: const InputDecoration(hintText: '0'),
-        onSubmitted: (v) => Navigator.of(dctx).pop(double.tryParse(v.replaceAll(',', '.'))),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.of(dctx).pop(), child: const Text('Batal')),
-        PrimaryButton(label: 'Pakai', onPressed: () => Navigator.of(dctx).pop(double.tryParse(ctrl.text.replaceAll(',', '.')))),
-      ],
+    builder: (dctx) => StatefulBuilder(
+      builder: (dctx, setDialog) {
+        final qty = double.tryParse(ctrl.text.replaceAll(',', '.')) ?? 0;
+        final b = bahan;
+        final keStok = b == null ? qty : qty * faktorResepKeStok(b);
+        final biaya = b == null ? 0 : (keStok * b.costPerUnit).round();
+        final janggal = b != null && qty >= 1 && (b.satuanResep == 'kg' || b.satuanResep == 'liter');
+        return AlertDialog(
+          title: Text(judul),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: ctrl,
+                autofocus: true,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+                decoration: InputDecoration(hintText: '0', suffixText: b?.satuanResep),
+                onChanged: (_) => setDialog(() {}),
+                onSubmitted: (v) => Navigator.of(dctx).pop(double.tryParse(v.replaceAll(',', '.'))),
+              ),
+              if (b != null && qty > 0) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  '${_teksTakaran(qty)} ${b.satuanResep} per porsi'
+                  '${b.satuanResep != b.unit ? ' = ${_teksTakaran(keStok)} ${b.unit} stok' : ''}'
+                  '${b.costPerUnit > 0 ? ' · biaya ${rupiah(biaya)}/porsi' : ' · harga beli bahan belum diisi'}',
+                  style: AppText.small.copyWith(color: AppColors.muted),
+                ),
+                if (janggal) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    'Takaran ini besar untuk satu porsi (${_teksTakaran(qty)} ${b.satuanResep}). Kalau maksudnya gram/ml, ubah satuan resep bahan ini di Stok Bahan jadi ${b.satuanResep == 'kg' ? 'gram' : 'ml'} dulu.',
+                    style: AppText.small.copyWith(color: AppColors.danger, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dctx).pop(), child: const Text('Batal')),
+            PrimaryButton(label: 'Pakai', onPressed: () => Navigator.of(dctx).pop(double.tryParse(ctrl.text.replaceAll(',', '.')))),
+          ],
+        );
+      },
     ),
   );
   disposeControllersLater([ctrl]);
@@ -189,7 +226,7 @@ class EditorResepBahan extends StatelessWidget {
       ),
     );
     if (dipilih == null || !context.mounted) return;
-    final qty = await tanyaTakaranResep(context, 'Takaran ${dipilih.name} per porsi (${dipilih.satuanResep})', 0);
+    final qty = await tanyaTakaranResep(context, 'Takaran ${dipilih.name} per porsi (${dipilih.satuanResep})', 0, bahan: dipilih);
     if (qty == null || qty <= 0) return;
     resep.add(RecipeLine(ingredientId: dipilih.id, qty: qty));
     onBerubah();
@@ -206,10 +243,30 @@ class EditorResepBahan extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),
             child: Row(
               children: [
-                Expanded(child: Text(_namaBahan(r.ingredientId), style: AppText.body.copyWith(fontWeight: FontWeight.w600))),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_namaBahan(r.ingredientId), style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
+                      Builder(builder: (_) {
+                        final b = ingredients.where((i) => i.id == r.ingredientId).firstOrNull;
+                        if (b == null) return const SizedBox.shrink();
+                        final keStok = r.qty * faktorResepKeStok(b);
+                        final biaya = (keStok * b.costPerUnit).round();
+                        return Text(
+                          '${_teksTakaran(r.qty)} ${b.satuanResep}/porsi'
+                          '${b.satuanResep != b.unit ? ' = ${_teksTakaran(keStok)} ${b.unit}' : ''}'
+                          '${b.costPerUnit > 0 ? ' · ${rupiah(biaya)}/porsi' : ' · harga belum diisi'}',
+                          style: AppText.caption.copyWith(color: AppColors.muted),
+                        );
+                      }),
+                    ],
+                  ),
+                ),
                 InkWell(
                   onTap: () async {
-                    final q = await tanyaTakaranResep(context, 'Takaran ${_namaBahan(r.ingredientId)} per porsi (${_satuanBahan(r.ingredientId)})', r.qty);
+                    final bahanBaris = ingredients.where((i) => i.id == r.ingredientId).firstOrNull;
+                    final q = await tanyaTakaranResep(context, 'Takaran ${_namaBahan(r.ingredientId)} per porsi (${_satuanBahan(r.ingredientId)})', r.qty, bahan: bahanBaris);
                     if (q != null && q > 0) {
                       r.qty = q;
                       onBerubah();

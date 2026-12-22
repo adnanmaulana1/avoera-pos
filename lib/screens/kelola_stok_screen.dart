@@ -31,7 +31,7 @@ double? _parseQty(String raw) {
   return double.tryParse(cleaned);
 }
 
-String _qtyText(double v) => v % 1 == 0 ? '${v.toInt()}' : '$v'.replaceAll('.', ',');
+String _qtyText(double v) => stockText(v);
 
 class _KelolaStokScreenState extends State<KelolaStokScreen> {
   @override
@@ -130,8 +130,11 @@ Future<void> showIngredientEditor(
   // Satuan penulisan resep (v0.29.0): bawaan mengikuti
   // satuan stok; untuk kg/liter bisa dipilih gram/ml.
   var satuanResepPilihan = ing?.satuanResep ?? '';
+  // Cara isi harga (v0.62.0): per satuan / total harga
+  // beli dibagi jumlah stok — sama seperti Barang Masuk.
+  var hargaTotal = false;
   String? error;
-  String snapshot() => [nameCtrl.text, stockCtrl.text, unitCtrl.text, minCtrl.text, maxCtrl.text, costCtrl.text, satuanResepPilihan].join('|');
+  String snapshot() => [nameCtrl.text, stockCtrl.text, unitCtrl.text, minCtrl.text, maxCtrl.text, costCtrl.text, satuanResepPilihan, hargaTotal].join('|');
   final awal = snapshot();
 
   await showAppSheet<void>(
@@ -141,7 +144,14 @@ Future<void> showIngredientEditor(
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setSheet) {
         final pilihanResep = pilihanSatuanResep(unitCtrl.text.trim());
-        final satuanResepEfektif = pilihanResep.contains(satuanResepPilihan) ? satuanResepPilihan : (pilihanResep.isEmpty ? unitCtrl.text.trim() : pilihanResep.first);
+        // Bahan BARU bersatuan kg/liter: satuan resep
+        // bawaannya gram/ml (v0.62.0) — takaran per porsi
+        // memang ditulis kecil; bawaan kg membuat klien
+        // menulis 5 (maksudnya gram) terbaca 5 kg/porsi.
+        // Bahan lama mempertahankan pilihannya.
+        final satuanResepEfektif = pilihanResep.contains(satuanResepPilihan)
+            ? satuanResepPilihan
+            : (pilihanResep.isEmpty ? unitCtrl.text.trim() : (ing == null ? pilihanResep.last : pilihanResep.first));
         return GuardBack(
           dirty: () => snapshot() != awal,
           child: FormSheet(
@@ -162,7 +172,7 @@ Future<void> showIngredientEditor(
                       if (ctx.mounted) Navigator.of(ctx).pop();
                     }
                   },
-            onSave: () {
+            onSave: () async {
               final name = nameCtrl.text.trim();
               final unit = unitCtrl.text.trim();
               final stock = _parseQty(stockCtrl.text);
@@ -180,7 +190,30 @@ Future<void> showIngredientEditor(
                 setSheet(() => error = 'Jumlah, batas kritis, dan stok maksimal harus angka yang benar.');
                 return;
               }
-              final cost = int.tryParse(costCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+              final isianHarga = int.tryParse(costCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+              final cost = hargaTotal ? hargaPerSatuanDariTotal(isianHarga, stock) : isianHarga;
+              if (hargaTotal && isianHarga > 0 && cost <= 0) {
+                setSheet(() => error = 'Total harga beli perlu jumlah stok lebih dari 0 supaya bisa dibagi per satuan.');
+                return;
+              }
+              if (hargaSatuanJanggal(baru: cost, lama: ing?.costPerUnit ?? 0, unit: unit)) {
+                final tetap = await showDialog<bool>(
+                  context: ctx,
+                  builder: (dctx) => AlertDialog(
+                    title: const Text('Harga Kelihatan Janggal'),
+                    content: Text(
+                      'Harga $name jadi ${rupiah(cost)} per $unit'
+                      '${(ing?.costPerUnit ?? 0) > 0 ? ' (sebelumnya ${rupiah(ing!.costPerUnit)} per $unit)' : ''}.\n\n'
+                      'Kalau angka yang diisi adalah harga satu pak, pakai pilihan "Total Harga Beli" supaya dibagi jumlah stoknya.',
+                    ),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.of(dctx).pop(false), child: const Text('Periksa Lagi')),
+                      FilledButton(onPressed: () => Navigator.of(dctx).pop(true), child: const Text('Tetap Simpan')),
+                    ],
+                  ),
+                );
+                if (tetap != true || !ctx.mounted) return;
+              }
               if (ing == null) {
                 onAdd(Ingredient(name: name, stock: stock, unit: unit, minStock: min, maxStock: max, costPerUnit: cost, satuanResep: satuanResepEfektif));
               } else {
@@ -195,7 +228,7 @@ Future<void> showIngredientEditor(
                 onChanged();
                 if (satuanLama != satuanResepEfektif) onSatuanResepBerubah?.call(ing, satuanLama);
               }
-              Navigator.of(ctx).pop();
+              if (ctx.mounted) Navigator.of(ctx).pop();
             },
             children: [
               const FormLabel('Nama Bahan'),
@@ -214,6 +247,7 @@ Future<void> showIngredientEditor(
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
                           inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
                           decoration: const InputDecoration(hintText: '0'),
+                          onChanged: (_) => setSheet(() {}),
                         ),
                       ],
                     ),
@@ -288,18 +322,42 @@ Future<void> showIngredientEditor(
                 ),
               ],
               const SizedBox(height: AppSpacing.lg),
-              const FormLabel('Harga Beli per Satuan (Rp)'),
+              const FormLabel('Harga Beli'),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
+                  AppChip(label: 'Per Satuan', selected: !hargaTotal, onSelected: (_) => setSheet(() => hargaTotal = false)),
+                  AppChip(label: 'Total Harga Beli', selected: hargaTotal, onSelected: (_) => setSheet(() => hargaTotal = true)),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
               TextField(
                 controller: costCtrl,
                 keyboardType: TextInputType.number,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly, const ThousandsFormatter()],
-                decoration: const InputDecoration(prefixText: 'Rp ', hintText: '0'),
+                decoration: InputDecoration(
+                  prefixText: 'Rp ',
+                  hintText: '0',
+                  labelText: hargaTotal ? 'Total harga beli semua stok di atas' : 'Harga beli per ${unitCtrl.text.trim().isEmpty ? 'satuan' : unitCtrl.text.trim()}',
+                ),
+                onChanged: (_) => setSheet(() {}),
               ),
               const SizedBox(height: AppSpacing.sm),
-              Text(
-                'Harga beli terakhir bahan ini per satuannya — dasar hitung HPP (modal) menu dari resep. Boleh kosong.',
-                style: AppText.caption.copyWith(color: AppColors.muted),
-              ),
+              Builder(builder: (_) {
+                final stok = _parseQty(stockCtrl.text) ?? 0;
+                final isian = int.tryParse(costCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+                final perSatuan = hargaTotal ? hargaPerSatuanDariTotal(isian, stok) : isian;
+                final satuan = unitCtrl.text.trim().isEmpty ? 'satuan' : unitCtrl.text.trim();
+                return Text(
+                  hargaTotal
+                      ? (perSatuan > 0
+                          ? 'Terhitung ${rupiah(perSatuan)} per $satuan — angka ini yang jadi dasar HPP.'
+                          : 'Isi total harga satu pak/nota, nanti dibagi jumlah stok jadi harga per $satuan.')
+                      : 'Harga beli terakhir bahan ini per $satuan — dasar hitung HPP (modal) menu dari resep. Boleh kosong. Beli satu pak? Pakai "Total Harga Beli".',
+                  style: AppText.caption.copyWith(color: AppColors.muted),
+                );
+              }),
             ],
           ),
         );

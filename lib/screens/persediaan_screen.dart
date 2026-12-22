@@ -46,8 +46,8 @@ class _PersediaanScreenState extends State<PersediaanScreen> {
         ringkasan: r.toString().trim(),
         kepala: const ['Bahan', 'Stok', 'Harga Pokok', 'Nilai', 'Status'],
         baris: [
-          for (final b in rincian) [b.bahan.name, '${teksStok(b.stok)} ${b.satuan}', '${b.hargaPokok}', '${b.nilai}', _status(b.bahan)],
-          ['TOTAL', '', '', '$total', ''],
+          for (final b in rincian) [b.bahan.name, '${teksStok(b.stok)} ${b.satuan}', rupiah(b.hargaPokok), rupiah(b.nilai), _status(b.bahan)],
+          ['TOTAL', '', '', rupiah(total), ''],
         ],
         catatan: 'Nilai = stok terkini × harga pokok terkini. Status Kritis bila stok ≤ batas minimum bahan.',
       );

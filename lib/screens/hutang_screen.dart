@@ -65,9 +65,9 @@ class HutangScreen extends StatelessWidget {
         ringkasan: r.toString().trim(),
         kepala: const ['Kreditur', 'Jumlah', 'Status'],
         baris: [
-          for (final h in belum) [h.kreditur, '${h.jumlah}', h.terlambat(kini) ? 'Terlambat' : 'Belum lunas'],
-          for (final h in lunas) [h.kreditur, '${h.jumlah}', 'Lunas'],
-          ['TOTAL BELUM LUNAS', '$totalBelum'],
+          for (final h in belum) [h.kreditur, rupiah(h.jumlah), h.terlambat(kini) ? 'Terlambat' : 'Belum lunas'],
+          for (final h in lunas) [h.kreditur, rupiah(h.jumlah), 'Lunas'],
+          ['TOTAL BELUM LUNAS', rupiah(totalBelum), ''],
         ],
         catatan: 'Catatan hutang diisi manual oleh pemilik dan tersimpan di perangkat ini (belum ikut sinkron).',
       );

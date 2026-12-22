@@ -53,7 +53,7 @@ class LaporanBulananScreen extends StatelessWidget {
         kepala: const ['Bulan', 'Transaksi', 'Rata-rata', 'Total'],
         baris: [
           for (final (label, total, count) in rows)
-            [label, '$count', count == 0 ? '0' : '${(total / count).round()}', '$total'],
+            [label, '$count', count == 0 ? rupiah(0) : rupiah((total / count).round()), rupiah(total)],
         ],
       );
     }
@@ -165,13 +165,13 @@ class _LaporanPajakScreenState extends State<LaporanPajakScreen> {
         ringkasan: ringkasan,
         kepala: const ['Periode', 'Rincian', 'Jumlah'],
         baris: [
-          [judulPeriode, 'Penjualan (sebelum biaya & pajak)', '$subtotal'],
-          [judulPeriode, 'Biaya layanan terkumpul', '$service'],
-          [judulPeriode, 'Pajak terkumpul', '$tax'],
-          [judulPeriode, 'Total diterima', '$total'],
-          [judulPeriode, 'Tunai', '$tunai'],
-          [judulPeriode, 'QRIS', '$qris'],
-          if (lainnya > 0) [judulPeriode, 'Lainnya', '$lainnya'],
+          [judulPeriode, 'Penjualan (sebelum biaya & pajak)', rupiah(subtotal)],
+          [judulPeriode, 'Biaya layanan terkumpul', rupiah(service)],
+          [judulPeriode, 'Pajak terkumpul', rupiah(tax)],
+          [judulPeriode, 'Total diterima', rupiah(total)],
+          [judulPeriode, 'Tunai', rupiah(tunai)],
+          [judulPeriode, 'QRIS', rupiah(qris)],
+          if (lainnya > 0) [judulPeriode, 'Lainnya', rupiah(lainnya)],
         ],
       );
     }

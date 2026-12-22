@@ -29,6 +29,8 @@ class LaporanScreen extends StatelessWidget {
     this.onOpenMarginTipis,
     this.onOpenPengunjung,
     this.onOpenKas,
+    this.onOpenPerKategori,
+    this.onOpenPerFaktur,
   });
 
   final List<TxRecord> transactions;
@@ -49,6 +51,8 @@ class LaporanScreen extends StatelessWidget {
   final VoidCallback? onOpenMarginTipis;
   final VoidCallback? onOpenPengunjung;
   final VoidCallback? onOpenKas;
+  final VoidCallback? onOpenPerKategori;
+  final VoidCallback? onOpenPerFaktur;
 
   @override
   Widget build(BuildContext context) {
@@ -66,6 +70,8 @@ class LaporanScreen extends StatelessWidget {
     final kelompok = <(String, int, List<(IconData, String, String, VoidCallback?)>)>[
       ('Penjualan & Keuangan', 0, [
         (Ikon.receipt_long_outlined, 'Laporan Penjualan', 'Semua penjualan tercatat, bisa disaring per periode.', onOpenRiwayat),
+        (Ikon.layers_outlined, 'Penjualan per Kategori', 'Per kategori menu: menu/varian terjual, subtotal & total per periode.', onOpenPerKategori),
+        (Ikon.receipt_outlined, 'Penjualan per Faktur', 'Daftar transaksi per nomor faktur: waktu, kasir, item, metode & total.', onOpenPerFaktur),
         (Ikon.calendar_month_outlined, 'Laporan Bulanan', 'Total penjualan 6 bulan terakhir + hari terbaik.', onOpenBulanan),
         (Ikon.account_balance_outlined, 'Laporan Pajak', 'Pajak & biaya layanan yang terkumpul per bulan.', onOpenPajak),
         (Ikon.trending_up_outlined, 'Laporan Laba Rugi', 'Pendapatan, HPP, biaya operasional & laba bersih per periode.', onOpenLabaRugi),

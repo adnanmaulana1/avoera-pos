@@ -100,12 +100,12 @@ class _KasScreenState extends State<KasScreen> {
         ringkasan: r.toString().trim(),
         kepala: const ['Komponen', 'Jumlah'],
         baris: [
-          ['Penjualan dari kasir', '$penjualan'],
-          ['Pemasukan lain', '$masukLain'],
-          ['Pembelian bahan (Barang Masuk)', '$beliBahan'],
-          ['Pengeluaran bahan manual', '$keluarBahan'],
-          ['Pengeluaran operasional', '$keluarOps'],
-          ['Selisih', '$selisih'],
+          ['Penjualan dari kasir', rupiah(penjualan)],
+          ['Pemasukan lain', rupiah(masukLain)],
+          ['Pembelian bahan (Barang Masuk)', rupiah(beliBahan)],
+          ['Pengeluaran bahan manual', rupiah(keluarBahan)],
+          ['Pengeluaran operasional', rupiah(keluarOps)],
+          ['Selisih', rupiah(selisih)],
         ],
         catatan: 'Pembelian bahan dihitung dari Barang Masuk gudang dengan harga beli bahan saat ini. Pengeluaran bahan manual hanya mencatat uang keluar, tidak mengubah stok.',
       );
