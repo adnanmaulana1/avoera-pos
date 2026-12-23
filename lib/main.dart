@@ -1063,6 +1063,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   // ---------- CRUD: Menu ----------
   void _addMenu(MenuItem m) {
+    // Cap ubah (v0.62.1) + menu yang ditambah lagi sesudah
+    // dihapus: penanda hapusnya dicabut lokal.
+    m.diubahPada = DateTime.now();
+    _settings.menuTerhapus.remove(m.id);
     setState(() => _menus.add(m));
     LocalStore.saveMenus(_menus);
     _daftarkanKategoriMenu();
@@ -1077,6 +1081,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// saja membuat simpan hilang diam-diam (laporan klien
   /// 20 Des: tambah bahan per varian tidak tersimpan).
   void _menuChanged([MenuItem? hasil]) {
+    // Cap ubah menu (v0.62.1): penentu pemenang gabungan
+    // antar perangkat — edit di sini tidak boleh kalah
+    // dari salinan basi perangkat lain.
+    hasil?.diubahPada = DateTime.now();
     setState(() {
       if (hasil != null) {
         final i = _menus.indexWhere((m) => m.id == hasil.id);
@@ -1102,7 +1110,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // Objek foto menu ikut dihapus dari awan (v0.58.0).
     for (final m in _menus) {
       if (m.fotoUrl != null) _antreHapusFoto(pathFotoMenu(_settings.businessKey.trim(), m.id));
+      // Penanda hapus (v0.62.1): penghapusan menyebar dan
+      // tidak bangkit dari salinan perangkat lain.
+      if (!_settings.menuTerhapus.contains(m.id)) _settings.menuTerhapus.add(m.id);
     }
+    LocalStore.saveSettings(_settings);
     setState(() {
       _menus = [];
       _cart.clear();
@@ -1172,6 +1184,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _deleteMenu(MenuItem m) {
     if (m.fotoUrl != null) _antreHapusFoto(pathFotoMenu(_settings.businessKey.trim(), m.id));
+    // Penanda hapus menu (v0.62.1): menyebar ke perangkat
+    // lain + awan, tidak bangkit dari salinan basi.
+    if (!_settings.menuTerhapus.contains(m.id)) _settings.menuTerhapus.add(m.id);
+    LocalStore.saveSettings(_settings);
+    _tandaiKotor('settings');
     setState(() {
       _menus.removeWhere((x) => x.id == m.id);
       _cart.removeWhere((c) => c.menu.id == m.id);
@@ -1189,7 +1206,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// Catat satu pergerakan stok. [ing.stock] harus SUDAH berubah
   /// sebelum dipanggil (stokSesudah dibaca darinya, kecuali diberi
   /// [stokSesudah] eksplisit — mis. bahan yang dihapus).
-  void _catatMutasi(Ingredient ing, String jenis, double jumlah, {String catatan = '', double? stokSesudah}) {
+  void _catatMutasi(Ingredient ing, String jenis, double jumlah, {String catatan = '', double? stokSesudah, int? hargaTotal, int? hargaSatuan}) {
     final mutasi = MutasiStok(
       ingredientId: ing.id,
       namaBahan: ing.name,
@@ -1198,6 +1215,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       stokSesudah: stokSesudah ?? ing.stock,
       satuan: ing.unit,
       catatan: catatan,
+      hargaTotal: hargaTotal,
+      hargaSatuan: hargaSatuan,
     );
     _mutasi.insert(0, mutasi);
     // Mutasi ini sudah tercermin di stok bahan (v0.62.0):
@@ -1218,7 +1237,19 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ing.diubahPada = DateTime.now();
       }
     });
-    _catatMutasi(ing, 'masuk', qty, catatan: catatan.isEmpty ? 'Barang masuk' : catatan);
+    // Harga kloter tercatat di mutasi (v0.62.1): harga
+    // yang diisi, atau harga beli bahan yang berlaku bila
+    // kolom harga dikosongkan. Rata-rata kloter inilah
+    // yang dipakai Arus Stok/HPP/Persediaan/Pembelian.
+    final hargaKloter = hargaBeli > 0 ? hargaBeli : ing.costPerUnit;
+    _catatMutasi(
+      ing,
+      'masuk',
+      qty,
+      catatan: catatan.isEmpty ? 'Barang masuk' : catatan,
+      hargaTotal: hargaKloter > 0 ? (qty * hargaKloter).round() : null,
+      hargaSatuan: hargaKloter > 0 ? hargaKloter : null,
+    );
     LocalStore.saveIngredients(_ingredients);
     _tandaiKotor('ingredients');
     _jadwalkanSinkron();
@@ -1273,7 +1304,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // karena id-nya ada di lokal + dikenal).
     _settings.bahanTerhapus.remove(i.id);
     setState(() => _ingredients.add(i));
-    if (i.stock > 0) _catatMutasi(i, 'masuk', i.stock, catatan: 'Stok awal bahan baru');
+    if (i.stock > 0) {
+      _catatMutasi(
+        i,
+        'masuk',
+        i.stock,
+        catatan: 'Stok awal bahan baru',
+        hargaTotal: i.costPerUnit > 0 ? (i.stock * i.costPerUnit).round() : null,
+        hargaSatuan: i.costPerUnit > 0 ? i.costPerUnit : null,
+      );
+    }
     _segarkanIngatanBahan();
     LocalStore.saveIngredients(_ingredients);
     _tandaiKotor('ingredients');
@@ -1321,8 +1361,29 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   // ---------- Pengaturan ----------
+  /// Sidik jari tiap bagian pengaturan untuk cap ubah
+  /// per bagian (v0.62.1).
+  Map<String, String> _sidikBagianPengaturan() => {
+        'profil': '${_settings.businessName}|${_settings.businessAddress}|${_settings.businessPhone}|${_settings.businessPhotoUrl}',
+        'kategori': _settings.menuCategories.join(','),
+        'persen': '${_settings.servicePercent}|${_settings.taxPercent}',
+        'margin': '${_settings.batasMarginTipis}|${_settings.batasMarginCukup}|${_settings.targetMargin}',
+        'dapur': '${_settings.kitchenEnabled}',
+        'pin': _settings.pinHash,
+      };
+
   void _settingChanged(void Function() apply) {
+    final sebelum = _sidikBagianPengaturan();
     setState(apply);
+    // Bagian yang benar-benar berubah diberi cap sekarang
+    // (v0.62.1): gabungan pengaturan antar perangkat
+    // dimenangkan cap bagian terbaru, perangkat basi/
+    // contoh tidak menimpa profil usaha asli.
+    final sesudah = _sidikBagianPengaturan();
+    final cap = DateTime.now().toUtc().toIso8601String();
+    for (final bagian in sesudah.keys) {
+      if (sebelum[bagian] != sesudah[bagian]) _settings.diubahPadaBagian[bagian] = cap;
+    }
     LocalStore.saveSettings(_settings);
     _tandaiKotor('settings');
     _aturTimerSinkron();
@@ -1618,6 +1679,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             onEditExpense: _editExpense,
             onDeleteExpense: _deleteExpense,
             pemasukan: _pemasukan,
+            mutasi: _mutasi,
           ),
         ),
       );
@@ -1770,6 +1832,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             hutang: _hutang,
             branchId: _settings.activeBranchId,
             branchName: _settings.activeBranch.name,
+            mutasi: _mutasi,
           ),
         ),
       );
@@ -1803,7 +1866,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void _openPersediaan() {
     if (_kasirBiasa) return; // khusus Owner (v0.52.0)
     Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => PersediaanScreen(ingredients: _ingredients)),
+        MaterialPageRoute(builder: (_) => PersediaanScreen(ingredients: _ingredients, mutasi: _mutasi)),
       );
   }
 
@@ -2829,6 +2892,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         MaterialPageRoute(
           builder: (_) => BranchWizardScreen(
             onCreate: (b, aktif) {
+              b.diubahPada = DateTime.now();
               _tandaiKotor('branches');
               _settingChanged(() {
                 _settings.branches = [..._settings.branches, b];
@@ -2847,6 +2911,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         context,
         awal: b,
         onSimpan: (hasil) {
+          hasil.diubahPada = DateTime.now();
           _tandaiKotor('branches');
           _settingChanged(() {
             _settings.branches = [
@@ -2909,7 +2974,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final v = m?.varian.where((x) => x.id == varian.id).firstOrNull;
     if (m == null || v == null || hargaBaru <= 0 || v.harga == hargaBaru) return;
     v.harga = hargaBaru;
-    _menuChanged();
+    _menuChanged(m);
     if (mounted) {
       tampilToast(context, 'Harga ${m.name} · ${v.nama} diganti jadi ${rupiah(hargaBaru)}.', icon: Ikon.sell_outlined);
     }
@@ -2924,7 +2989,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     v.biayaKemasanDineIn = kemasanDineIn;
     v.biayaKemasanTakeAway = kemasanTakeAway;
     v.persenWaste = persenWaste;
-    _menuChanged();
+    _menuChanged(m);
     if (mounted) {
       tampilToast(context, 'Kemasan & penyusutan ${m.name} · ${v.nama} disimpan.', icon: Ikon.check_circle_outline);
     }
@@ -2937,7 +3002,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final v = m?.varian.where((x) => x.id == varian.id).firstOrNull;
     if (m == null || v == null || hargaOjol <= 0) return;
     v.hargaOjol = hargaOjol;
-    _menuChanged();
+    _menuChanged(m);
     if (mounted) {
       tampilToast(context, 'Harga ojol ${m.name} · ${v.nama} disimpan ${rupiah(hargaOjol)}.', icon: Ikon.sell_outlined);
     }
@@ -2963,7 +3028,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final m = _menus.where((x) => x.id == menu.id).firstOrNull;
     if (m == null || hargaBaru <= 0 || m.price == hargaBaru) return;
     m.price = hargaBaru;
-    _menuChanged();
+    _menuChanged(m);
     if (mounted) {
       tampilToast(context, 'Harga ${m.name} diganti jadi ${rupiah(hargaBaru)}.', icon: Ikon.sell_outlined);
     }
@@ -2978,7 +3043,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     m.biayaKemasanDineIn = kemasanDineIn;
     m.biayaKemasanTakeAway = kemasanTakeAway;
     m.persenWaste = persenWaste;
-    _menuChanged();
+    _menuChanged(m);
     if (mounted) {
       tampilToast(context, 'Kemasan & penyusutan ${m.name} disimpan.', icon: Ikon.check_circle_outline);
     }
@@ -2990,7 +3055,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final m = _menus.where((x) => x.id == menu.id).firstOrNull;
     if (m == null || hargaOjol <= 0) return;
     m.priceOjol = hargaOjol;
-    _menuChanged();
+    _menuChanged(m);
     if (mounted) {
       tampilToast(context, 'Harga ojol ${m.name} disimpan ${rupiah(hargaOjol)}.', icon: Ikon.sell_outlined);
     }
@@ -3053,6 +3118,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       for (final r in [...m.recipe, for (final v in m.varian) ...v.resep]) {
         if (r.ingredientId == bahan.id && r.qty > 0) {
           r.qty = r.qty * fLama / fBaru;
+          m.diubahPada = DateTime.now();
           diubah++;
         }
       }
@@ -3300,6 +3366,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         if (hasil.bahanTerhapus.isNotEmpty) {
           _settings.bahanTerhapus = {..._settings.bahanTerhapus, ...hasil.bahanTerhapus}.toList();
         }
+        if (hasil.menuTerhapus.isNotEmpty) {
+          _settings.menuTerhapus = {..._settings.menuTerhapus, ...hasil.menuTerhapus}.toList();
+        }
         _settings.branches = hasil.branches;
         if (!_settings.branches.any((b) => b.id == _settings.activeBranchId)) {
           _settings.activeBranchId = _settings.branches.first.id;
@@ -3334,6 +3403,24 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           _settings.txTerhapus = {..._settings.txTerhapus, ...srvTxTerhapus}.toList();
           final srvBahanTerhapus = (srv['bahanTerhapus'] as List?)?.map((e) => e.toString()) ?? const <String>[];
           _settings.bahanTerhapus = {..._settings.bahanTerhapus, ...srvBahanTerhapus}.toList();
+          final srvMenuTerhapus = (srv['menuTerhapus'] as List?)?.map((e) => e.toString()) ?? const <String>[];
+          _settings.menuTerhapus = {..._settings.menuTerhapus, ...srvMenuTerhapus}.toList();
+          // Cap bagian pengaturan hasil gabungan (v0.62.1)
+          // diadopsi apa adanya — sudah yang terbaru dari
+          // dua sisi.
+          final srvCapBagian = (srv['diubahPadaBagian'] as Map?)?.map((k, v) => MapEntry(k.toString(), v.toString()));
+          if (srvCapBagian != null) _settings.diubahPadaBagian = srvCapBagian;
+          // Bagian kategori/margin/dapur dari hasil gabungan
+          // diterapkan juga pada sinkron normal (v0.62.1):
+          // pemenangnya sudah diputuskan gabungan per
+          // bagian, bukan lagi server-mentah.
+          _settings.kitchenEnabled = srv['kitchenEnabled'] as bool? ?? _settings.kitchenEnabled;
+          _settings.batasMarginTipis = (srv['batasMarginTipis'] as num?)?.toInt() ?? _settings.batasMarginTipis;
+          _settings.batasMarginCukup = (srv['batasMarginCukup'] as num?)?.toInt() ?? _settings.batasMarginCukup;
+          _settings.targetMargin = (srv['targetMargin'] as num?)?.toInt() ?? _settings.targetMargin;
+          _settings.versiAmbangMargin = (srv['versiAmbangMargin'] as num?)?.toInt() ?? _settings.versiAmbangMargin;
+          final kategoriGabung = (srv['menuCategories'] as List?)?.map((e) => e.toString()).toList();
+          if (kategoriGabung != null) _settings.menuCategories = kategoriGabung;
           if (tarikDulu) {
             // Gabung usaha dari perangkat baru (v0.54.0):
             // pengaturan usaha diambil utuh dari awan —

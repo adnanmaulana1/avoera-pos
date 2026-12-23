@@ -33,6 +33,7 @@ class LabaRugiScreen extends StatefulWidget {
     required this.onEditExpense,
     required this.onDeleteExpense,
     this.pemasukan = const [],
+    this.mutasi = const [],
   });
 
   final List<TxRecord> transactions;
@@ -43,6 +44,10 @@ class LabaRugiScreen extends StatefulWidget {
   /// Pemasukan selain penjualan (v0.27.0) — masuk hitungan
   /// sebagai Pendapatan Lain.
   final List<Pemasukan> pemasukan;
+
+  /// Riwayat mutasi untuk harga rata-rata kloter HPP
+  /// (v0.62.1) — sama dengan Laporan Arus Stok.
+  final List<MutasiStok> mutasi;
   final String branchId;
   final String branchName;
   final void Function(Pengeluaran) onAddExpense;
@@ -98,6 +103,7 @@ class _LabaRugiScreenState extends State<LabaRugiScreen> {
       dari: dari,
       sampai: sampai,
       pemasukan: widget.pemasukan,
+      mutasi: widget.mutasi,
     );
     final awal = DateTime(dari.year, dari.month, dari.day);
     final akhir = DateTime(sampai.year, sampai.month, sampai.day).add(const Duration(days: 1));

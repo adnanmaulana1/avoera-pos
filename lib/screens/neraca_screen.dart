@@ -24,6 +24,7 @@ class NeracaScreen extends StatefulWidget {
     required this.hutang,
     required this.branchId,
     required this.branchName,
+    this.mutasi = const [],
   });
 
   final List<TxRecord> transactions;
@@ -33,6 +34,7 @@ class NeracaScreen extends StatefulWidget {
   final List<Hutang> hutang;
   final String branchId;
   final String branchName;
+  final List<MutasiStok> mutasi;
 
   @override
   State<NeracaScreen> createState() => _NeracaScreenState();
@@ -51,6 +53,7 @@ class _NeracaScreenState extends State<NeracaScreen> {
       hutang: widget.hutang,
       branchId: widget.branchId,
       tanggal: _tanggal,
+      mutasi: widget.mutasi,
     );
     final stokBernilai = hasil.rincianPersediaan.where((r) => r.nilai > 0).toList();
     const batasRincian = 12;

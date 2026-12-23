@@ -72,12 +72,14 @@ class _KasScreenState extends State<KasScreen> {
     final masukLain = masukLainList.fold<int>(0, (a, p) => a + p.jumlah);
     final totalMasuk = penjualan + masukLain;
 
-    final hargaPokok = <String, int>{for (final i in widget.ingredients) i.id: i.costPerUnit};
-    final hargaPerNama = <String, int>{for (final i in widget.ingredients) i.name: i.costPerUnit};
+    final hargaPokok = petaHargaEfektif(widget.ingredients, widget.mutasi);
+    final hargaPerNama = <String, int>{for (final i in widget.ingredients) i.name: hargaPokok[i.id] ?? i.costPerUnit};
     var beliBahan = 0;
     for (final m in widget.mutasi) {
       if (m.jenis != 'masuk' || !_diRentang(m.waktu)) continue;
-      beliBahan += (m.jumlah * (hargaPokok[m.ingredientId] ?? hargaPerNama[m.namaBahan] ?? 0)).round();
+      // Harga kloter tercatat menang (v0.62.1) — sama
+      // dengan Laporan Pembelian & Arus Stok.
+      beliBahan += hargaKloterTotal(m) ?? (m.jumlah * (hargaPokok[m.ingredientId] ?? hargaPerNama[m.namaBahan] ?? 0)).round();
     }
     final keluarBahanList = widget.expenses.where((e) => e.kelompok == 'bahan' && _diCabang(e.branchId) && _diRentang(e.tanggal)).toList()..sort((a, b) => b.tanggal.compareTo(a.tanggal));
     final keluarOpsList = widget.expenses.where((e) => e.kelompok != 'bahan' && _diCabang(e.branchId) && _diRentang(e.tanggal)).toList()..sort((a, b) => b.tanggal.compareTo(a.tanggal));

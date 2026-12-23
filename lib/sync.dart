@@ -311,6 +311,11 @@ const awalanPenandaTx = 'transaksi:';
 /// tidak bangkit dari unggahan perangkat lama.
 const awalanPenandaBahan = 'bahan:';
 
+/// Awalan id penanda hapus menu di `avoera_items`
+/// (v0.62.1): id penandanya `menu:<id menu>`. Pola sama
+/// dengan penanda bahan/transaksi.
+const awalanPenandaMenu = 'menu:';
+
 /// Gabungan transaksi lokal + server dengan penanda hapus
 /// Reset Penjualan (v0.61.0, fungsi murni): transaksi
 /// berpenanda [terhapus] dibuang dari DUA sumber — salinan
@@ -326,6 +331,230 @@ List<TxRecord> gabungTransaksi(List<TxRecord> lokal, List<TxRecord> server, Set<
     if (!terhapus.contains(kunciTx(t))) hasil[kunciTx(t)] = t;
   }
   return hasil.values.toList()..sort((a, b) => a.at.compareTo(b.at));
+}
+
+/// Kekayaan isi satu menu untuk gabungan tanpa cap:
+/// varian + baris resep + bundle + alamat foto. Menu
+/// basi/contoh (varian/resep/foto kosong) kalah dari menu
+/// yang isinya lengkap — kosong ditafsirkan "belum pernah
+/// punya", bukan "sengaja dikosongkan".
+int _kekayaanMenu(MenuItem m) =>
+    m.varian.length * 10 +
+    m.recipe.length +
+    m.bundle.length +
+    m.varian.fold<int>(0, (a, v) => a + v.resep.length) +
+    ((m.fotoUrl != null && m.fotoUrl!.isNotEmpty) ? 1 : 0);
+
+/// Gabungan menu lokal + server anti-timpa (v0.62.1,
+/// fungsi murni). Sebelumnya menu diunggah utuh SEBELUM
+/// ditarik: perangkat basi yang membuka aplikasi menimpa
+/// menu bagus di awan (insiden 22–23 Des: varian/resep/
+/// fotoUrl 5 menu Alpukat kosong, pulih dari tablet kafe).
+///
+/// Aturan per id menu:
+/// - Dua-duanya punya cap [MenuItem.diubahPada] berbeda →
+///   cap lebih baru menang (edit eksplisit, termasuk
+///   mengosongkan varian dengan sengaja).
+/// - Cap sama-sama kosong/sama (data lama) → isi lebih
+///   kaya menang; seri → salinan server.
+/// - Alamat foto kosong tidak mengosongkan yang terisi,
+///   kecuali pemenangnya cap-nya tegas lebih baru.
+/// - Berkas foto lokal + penanda kotor milik perangkat
+///   ini dipertahankan walau salinan server yang menang.
+/// - Menu berpenanda [terhapus] dibuang dari dua sumber,
+///   kecuali ditambah lagi dengan cap lebih baru dari
+///   waktu penanda (hidup lagi).
+List<MenuItem> gabungMenu({
+  required List<MenuItem> lokal,
+  required List<MenuItem> server,
+  Set<String> terhapus = const {},
+  Map<String, DateTime> waktuHapus = const {},
+}) {
+  final serverPerId = {for (final m in server) m.id: m};
+  final hasil = <MenuItem>[];
+  final sudah = <String>{};
+
+  MenuItem pilih(MenuItem lo, MenuItem sv) {
+    final capLo = lo.diubahPada;
+    final capSv = sv.diubahPada;
+    final MenuItem menang;
+    final MenuItem kalah;
+    var tegas = false;
+    if (capLo != null && capSv != null && capLo != capSv) {
+      tegas = true;
+      menang = capLo.isAfter(capSv) ? lo : sv;
+      kalah = menang == lo ? sv : lo;
+    } else if (_kekayaanMenu(lo) > _kekayaanMenu(sv)) {
+      menang = lo;
+      kalah = sv;
+    } else {
+      menang = sv;
+      kalah = lo;
+    }
+    // Foto awan kosong tidak mengosongkan yang terisi
+    // (salinan perangkat lama tidak mengenal fotoUrl).
+    if (!tegas && (menang.fotoUrl == null || menang.fotoUrl!.isEmpty) && kalah.fotoUrl != null && kalah.fotoUrl!.isNotEmpty) {
+      menang.fotoUrl = kalah.fotoUrl;
+    }
+    // Cache foto perangkat ini tetap milik perangkat ini.
+    if (menang == sv) {
+      if (lo.imagePath != null && lo.imagePath!.isNotEmpty) menang.imagePath = lo.imagePath;
+      if (lo.fotoKotor) menang.fotoKotor = true;
+    }
+    // Cap gabungan = yang terbaru dari dua sisi.
+    menang.diubahPada = (capLo != null && capSv != null) ? (capLo.isAfter(capSv) ? capLo : capSv) : (capLo ?? capSv);
+    return menang;
+  }
+
+  void proses(MenuItem? lo, MenuItem? sv) {
+    final acuan = lo ?? sv!;
+    if (terhapus.contains(acuan.id)) {
+      final waktu = waktuHapus[acuan.id];
+      final hidupLagi = waktu != null && [lo?.diubahPada, sv?.diubahPada].any((t) => t != null && t.isAfter(waktu));
+      if (!hidupLagi) return;
+    }
+    hasil.add(lo != null && sv != null ? pilih(lo, sv) : acuan);
+  }
+
+  for (final lo in lokal) {
+    sudah.add(lo.id);
+    proses(lo, serverPerId[lo.id]);
+  }
+  for (final sv in server) {
+    if (!sudah.contains(sv.id)) proses(null, sv);
+  }
+  return hasil;
+}
+
+/// Gabungan cabang anti-timpa (v0.62.1): cap
+/// [Branch.diubahPada] terbaru menang per id; tanpa cap
+/// salinan server menang dan alamat/telepon kosong tidak
+/// mengosongkan yang terisi.
+List<Branch> gabungCabang({required List<Branch> lokal, required List<Branch> server}) {
+  final serverPerId = {for (final b in server) b.id: b};
+  final hasil = <Branch>[];
+  final sudah = <String>{};
+  for (final lo in lokal) {
+    sudah.add(lo.id);
+    final sv = serverPerId[lo.id];
+    if (sv == null) {
+      hasil.add(lo);
+      continue;
+    }
+    final capLo = lo.diubahPada;
+    final capSv = sv.diubahPada;
+    if (capLo != null && capSv != null && capLo != capSv) {
+      hasil.add(capLo.isAfter(capSv) ? lo : sv);
+    } else {
+      if (sv.address.isEmpty && lo.address.isNotEmpty) sv.address = lo.address;
+      if (sv.phone.isEmpty && lo.phone.isNotEmpty) sv.phone = lo.phone;
+      sv.diubahPada = capLo ?? capSv;
+      hasil.add(sv);
+    }
+  }
+  for (final sv in server) {
+    if (!sudah.contains(sv.id)) hasil.add(sv);
+  }
+  return hasil;
+}
+
+/// Bagian-bagian pengaturan yang digabung per bagian
+/// (v0.62.1) beserta kunci JSON-nya. Cap tiap bagian ada
+/// di `diubahPadaBagian`.
+const bagianPengaturan = <String, List<String>>{
+  'profil': ['businessName', 'businessAddress', 'businessPhone', 'businessPhotoUrl'],
+  'kategori': ['menuCategories'],
+  'persen': ['servicePercent', 'taxPercent'],
+  'margin': ['batasMarginTipis', 'batasMarginCukup', 'targetMargin', 'versiAmbangMargin'],
+  'dapur': ['kitchenEnabled'],
+  'pin': ['pinHash'],
+};
+
+bool _profilContoh(Map<String, dynamic> j) =>
+    j['businessName'] == 'Avorea Cafe & Resto' && j['businessAddress'] == 'Jl. Merdeka No. 10, Polewali Mandar' && j['businessPhone'] == '0812-3456-7890';
+
+bool _kategoriContoh(Object? v) {
+  if (v is! List || v.isEmpty) return true;
+  final daftar = v.map((e) => e.toString()).toList();
+  return daftar.length == kategoriBawaan.length && daftar.every(kategoriBawaan.contains);
+}
+
+/// Gabungan pengaturan lokal + server per bagian
+/// anti-timpa (v0.62.1, fungsi murni). Sebelumnya baris
+/// pengaturan diunggah utuh sebelum ditarik: perangkat
+/// basi/contoh mengembalikan profil usaha awan jadi
+/// contoh (insiden 22–23 Des).
+///
+/// Aturan per bagian: cap `diubahPadaBagian` lebih baru
+/// menang; cap sama/kosong (data lama) → server menang,
+/// KECUALI nilai contoh/kosong tidak pernah menimpa nilai
+/// asli (profil contoh, kategori bawaan/kosong, logo
+/// kosong). Daftar penanda hapus digabung union, cap
+/// bagian diambil yang terbaru. Server null → lokal apa
+/// adanya (usaha baru).
+Map<String, dynamic> gabungPengaturan({required Map<String, dynamic> lokal, required Map<String, dynamic>? server}) {
+  if (server == null) return Map<String, dynamic>.from(lokal);
+  final hasil = Map<String, dynamic>.from(server);
+  final capLokal = (lokal['diubahPadaBagian'] as Map?)?.cast<String, dynamic>() ?? const {};
+  final capServer = (server['diubahPadaBagian'] as Map?)?.cast<String, dynamic>() ?? const {};
+  final capHasil = <String, String>{};
+
+  for (final bagian in bagianPengaturan.entries) {
+    final tLo = DateTime.tryParse('${capLokal[bagian.key] ?? ''}');
+    final tSv = DateTime.tryParse('${capServer[bagian.key] ?? ''}');
+    final capMenang = (tLo != null && tSv != null) ? (tLo.isAfter(tSv) ? tLo : tSv) : (tLo ?? tSv);
+    if (capMenang != null) capHasil[bagian.key] = capMenang.toUtc().toIso8601String();
+
+    final bool lokalMenang;
+    if (tLo != null && tSv != null && tLo != tSv) {
+      lokalMenang = tLo.isAfter(tSv);
+    } else if (bagian.key == 'profil' && _profilContoh(lokal) && !_profilContoh(server)) {
+      lokalMenang = false;
+    } else if (bagian.key == 'profil' && _profilContoh(server) && !_profilContoh(lokal)) {
+      lokalMenang = true;
+    } else if (bagian.key == 'kategori' && _kategoriContoh(lokal['menuCategories']) && !_kategoriContoh(server['menuCategories'])) {
+      lokalMenang = false;
+    } else if (bagian.key == 'kategori' && _kategoriContoh(server['menuCategories']) && !_kategoriContoh(lokal['menuCategories'])) {
+      lokalMenang = true;
+    } else if (bagian.key == 'pin' && (lokal['pinHash'] as String? ?? '').isNotEmpty && (server['pinHash'] as String? ?? '').isEmpty) {
+      lokalMenang = true;
+    } else {
+      // Tanpa cap pembeda: server menang — perangkat lama
+      // yang belum mengenal cap tidak menimpa awan.
+      lokalMenang = false;
+    }
+    final sumber = lokalMenang ? lokal : server;
+    for (final kunci in bagian.value) {
+      if (sumber.containsKey(kunci)) hasil[kunci] = sumber[kunci];
+    }
+    // Logo kosong tidak mengosongkan logo terisi, kecuali
+    // bagian profil menang tegas lewat cap lebih baru.
+    if (bagian.key == 'profil') {
+      final tegas = tLo != null && tSv != null && tLo != tSv;
+      final logoHasil = hasil['businessPhotoUrl'] as String?;
+      final logoLain = (lokalMenang ? server : lokal)['businessPhotoUrl'] as String?;
+      if (!tegas && (logoHasil == null || logoHasil.isEmpty) && logoLain != null && logoLain.isNotEmpty) {
+        hasil['businessPhotoUrl'] = logoLain;
+      }
+    }
+  }
+
+  // Penanda hapus: union, hanya boleh bertambah.
+  for (final kunci in ['cabangTerhapus', 'txTerhapus', 'bahanTerhapus', 'menuTerhapus']) {
+    final gabung = <String>{
+      ...((lokal[kunci] as List?)?.map((e) => e.toString()) ?? const <String>[]),
+      ...((server[kunci] as List?)?.map((e) => e.toString()) ?? const <String>[]),
+    };
+    hasil[kunci] = gabung.toList();
+  }
+  if (lokal['onboarded'] == true || server['onboarded'] == true) hasil['onboarded'] = true;
+  hasil['diubahPadaBagian'] = capHasil;
+  // Kunci khusus perangkat tidak ikut hasil gabungan,
+  // walau baris server lama masih menyimpannya.
+  for (final k in ['supabaseUrl', 'supabaseAnonKey', 'businessKey', 'lastSyncLabel', 'modeTema', 'warnaTema', 'branches', 'activeBranchId', 'backendBawaanDitanam', 'businessPhotoPath', 'businessPhotoKotor', 'cloudSyncEnabled']) {
+    hasil.remove(k);
+  }
+  return hasil;
 }
 
 /// Gabungan bahan lokal + server berbasis DELTA mutasi
@@ -899,6 +1128,7 @@ class HasilSinkron {
     this.extras,
     this.txTerhapus = const {},
     this.bahanTerhapus = const {},
+    this.menuTerhapus = const {},
   });
   final List<MenuItem> menus;
   final List<Ingredient> ingredients;
@@ -920,6 +1150,11 @@ class HasilSinkron {
   /// Gabungan penanda hapus bahan (v0.62.0), pola sama
   /// dengan [txTerhapus]. Shell menyimpannya ke pengaturan.
   final Set<String> bahanTerhapus;
+
+  /// Gabungan penanda hapus menu (v0.62.1), pola sama
+  /// dengan [bahanTerhapus]. Shell menyimpannya ke
+  /// pengaturan.
+  final Set<String> menuTerhapus;
 
   /// Hasil per tabel (untuk halaman Status Sinkronisasi):
   /// mana yang berhasil terkirim, mana yang gagal + sebabnya.
@@ -1320,6 +1555,8 @@ Future<HasilSinkron> _kerjakanSinkron(
   final penandaTxServer = <String>{};
   final penandaBahanServer = <String>{};
   final waktuHapusBahan = <String, DateTime>{};
+  final penandaMenuServer = <String>{};
+  final waktuHapusMenu = <String, DateTime>{};
   try {
     final rows = await client.from('avoera_items').select('id,data,updated_at').eq('business_key', kode).eq('jenis', jenisPenandaHapus);
     for (final r in rows) {
@@ -1331,6 +1568,13 @@ Future<HasilSinkron> _kerjakanSinkron(
         final dataPenanda = (r['data'] as Map?)?.cast<String, dynamic>();
         final waktu = DateTime.tryParse('${dataPenanda?['diubahPada'] ?? r['updated_at'] ?? ''}');
         if (waktu != null) waktuHapusBahan[idBahan] = waktu;
+      }
+      if (id.startsWith(awalanPenandaMenu)) {
+        final idMenu = id.substring(awalanPenandaMenu.length);
+        penandaMenuServer.add(idMenu);
+        final dataPenanda = (r['data'] as Map?)?.cast<String, dynamic>();
+        final waktu = DateTime.tryParse('${dataPenanda?['diubahPada'] ?? r['updated_at'] ?? ''}');
+        if (waktu != null) waktuHapusMenu[idMenu] = waktu;
       }
     }
   } catch (_) {
@@ -1354,6 +1598,16 @@ Future<HasilSinkron> _kerjakanSinkron(
     ...penandaBahanServer,
     if (!tarikDulu)
       ...(dikenal['ingredients'] ?? const <String>{}).difference({for (final i in ingredients) i.id}),
+  };
+  // Penanda hapus menu (v0.62.1): pola yang sama —
+  // pengaturan lokal + server + baris penanda + menu yang
+  // pernah dikenal perangkat ini tapi sudah tidak ada di
+  // lokal (dihapus di sini, termasuk Hapus Semua Menu).
+  final menuTerhapusSet = <String>{
+    ...settings.menuTerhapus,
+    ...((pengaturanServer?['menuTerhapus'] as List?)?.map((e) => e.toString()) ?? const <String>[]),
+    ...penandaMenuServer,
+    if (!tarikDulu) ...(dikenal['menus'] ?? const <String>{}).difference({for (final m in menus) m.id}),
   };
   if (!tarikDulu && txTerhapusSet.isNotEmpty) {
     try {
@@ -1386,46 +1640,9 @@ Future<HasilSinkron> _kerjakanSinkron(
     }
   }
 
-  // ---------- BERSIHKAN HANTU: baris server yang sudah
-  // dihapus di perangkat ini dihapus juga dari server, SEBELUM
-  // unggah & tarik — kalau tidak, gabungan akan
-  // mengembalikannya (bug barang terhapus balik lagi).
-  // Kegagalan di sini tidak membatalkan sinkron: hantu cukup
-  // dibersihkan pada sinkron berikutnya.
-  Future<void> bersihkanHantu(String kunci, String tabel, Set<String> idLokal) async {
-    final dikenalTabel = dikenal[kunci] ?? const <String>{};
-    if (dikenalTabel.isEmpty) return;
-    try {
-      final rows = await client.from(tabel).select('id').eq('business_key', kode);
-      final idServer = {for (final r in rows) r['id'] as String};
-      final hantu = idHantuDiServer(idServer: idServer, idLokal: idLokal, idDikenal: dikenalTabel);
-      if (hantu.isNotEmpty) {
-        await client.from(tabel).delete().eq('business_key', kode).inFilter('id', hantu);
-      }
-    } catch (e) {
-      // Diamkan — dicoba lagi pada sinkron berikutnya.
-      // ignore: avoid_print
-      print('Bersihkan hantu $tabel gagal: $e');
-    }
-  }
-
-  // Cabang TIDAK dibersihkan dengan aturan umum "dikenal tapi
-  // tidak lokal": itu pernah menghapus baris cabang di server
-  // dan memutus transaksinya (kejadian 2026-11-17). Sejak
-  // v0.24.0 cabang bisa SENGAJA dihapus pengguna — baris
-  // servernya dibersihkan lewat daftar penanda hapus
-  // (cabangTerhapus), hanya untuk id yang memang ditandai DAN
-  // pernah dikenal perangkat ini.
-  // Tarik-dulu (v0.54.0): perangkat baru yang baru gabung
-  // TIDAK menghapus dan TIDAK mengunggah apa pun — data
-  // contoh/kosong lokal tidak boleh menyentuh awan sebelum
-  // muatan awal selesai ditarik (anti-timpa mutlak).
-  if (!tarikDulu) {
-    await bersihkanHantu('menus', 'avoera_menus', {for (final m in menus) m.id});
-    // Bahan TIDAK dibersihkan generik (v0.62.0): baris
-    // bahan berpenanda dihapus + penandanya dipasang
-    // sesudah gabungan delta, di bawah.
-  }
+  // Menu TIDAK dibersihkan generik lagi (v0.62.1): baris
+  // menu berpenanda dihapus + penandanya dipasang sesudah
+  // gabungan anti-timpa, di bawah — sama seperti bahan.
   final dikenalCabang = dikenal['branches'] ?? const <String>{};
   if (!tarikDulu && settings.cabangTerhapus.isNotEmpty && dikenalCabang.isNotEmpty) {
     try {
@@ -1477,24 +1694,37 @@ Future<HasilSinkron> _kerjakanSinkron(
           },
       ];
 
-  await unggah('branches', 'Cabang', 'avoera_branches', [for (final b in branches) barisData(b.id, b.toJson())]);
-  await unggah('menus', 'Menu', 'avoera_menus', [for (final m in menus) barisData(m.id, m.toJson())]);
+  // Cabang & menu SENGAJA tidak diunggah utuh di sini
+  // (v0.62.1): ditarik + digabung per item dulu (cap
+  // diubahPada / kekayaan isi), hasil gabungannya yang
+  // diunggah. Mengunggah salinan lokal lebih dulu adalah
+  // akar insiden 22–23 Des — perangkat basi menimpa menu
+  // bagus di awan sebelum sempat menariknya.
   // Bahan SENGAJA tidak diunggah utuh di sini (v0.62.0):
   // stoknya digabung per delta mutasi sesudah mutasi
   // hasil gabungan diketahui, lalu hasil gabungannya yang
   // diunggah. Mengunggah nilai mutlak lokal lebih dulu
   // menimpa stok perangkat lain — akar barang masuk hilang.
   await unggah('transactions', 'Transaksi', 'avoera_transactions', barisTx([for (final t in transactions) if (!txTerhapusSet.contains(kunciTx(t))) t]));
-  // Pengaturan yang diunggah membawa gabungan penanda hapus
-  // transaksi, walau pengaturan lokal perangkat ini belum
-  // sempat diperbarui shell dari hasil sinkron ini.
-  final pengaturanUnggah = _pengaturanAman(settings)
+  // Pengaturan yang diunggah = hasil GABUNGAN per bagian
+  // lokal+server (v0.62.1), membawa union penanda hapus.
+  // Tarik pengaturan gagal → TIDAK ada unggahan buta yang
+  // bisa menimpa profil usaha awan; dicoba lagi sinkron
+  // berikutnya.
+  final pengaturanLokalAman = _pengaturanAman(settings)
     ..['txTerhapus'] = txTerhapusSet.toList()
-    ..['bahanTerhapus'] = bahanTerhapusSet.toList();
-  await unggah('settings', 'Pengaturan', 'avoera_settings', [barisData('main', pengaturanUnggah)], walauKosong: true);
-  if (pengaturanTarikGagal && (rincian['settings']?.berhasil ?? false)) {
-    rincian['settings']!.berhasil = false;
-    rincian['settings']!.galat = 'tarik pengaturan gagal';
+    ..['bahanTerhapus'] = bahanTerhapusSet.toList()
+    ..['menuTerhapus'] = menuTerhapusSet.toList();
+  final pengaturanGabung = pengaturanTarikGagal ? null : gabungPengaturan(lokal: pengaturanLokalAman, server: pengaturanServer);
+  if (pengaturanGabung != null) {
+    pengaturanGabung['txTerhapus'] = txTerhapusSet.toList();
+    pengaturanGabung['bahanTerhapus'] = bahanTerhapusSet.toList();
+    pengaturanGabung['menuTerhapus'] = menuTerhapusSet.toList();
+    await unggah('settings', 'Pengaturan', 'avoera_settings', [barisData('main', pengaturanGabung)], walauKosong: true);
+  } else if (!tarikDulu) {
+    catat('settings', 'Pengaturan', false, 0, 'tarik pengaturan gagal');
+  } else {
+    catat('settings', 'Pengaturan', true, 0);
   }
 
   // ---------- TARIK & GABUNG (per tabel juga dijaga: tarik yang
@@ -1514,33 +1744,67 @@ Future<HasilSinkron> _kerjakanSinkron(
     }
   }
 
-  List<T> gabung<T>(List<T> lokal, List<T> server, String Function(T) idOf) {
-    final hasil = <T>[...lokal];
-    for (final sv in server) {
-      final idx = hasil.indexWhere((e) => idOf(e) == idOf(sv));
-      if (idx >= 0) {
-        hasil[idx] = sv;
-      } else {
-        hasil.add(sv);
-      }
-    }
-    return hasil;
-  }
-
   final menuJson = await ambil('menus', 'avoera_menus');
-  final menuServer = menuJson == null ? <MenuItem>[] : [for (final j in menuJson) MenuItem.fromJson(j)];
-  // Foto awan (v0.58.0): salinan server dari perangkat lama
-  // yang belum update tidak mengenal fotoUrl — jangan sampai
-  // alamat foto yang sudah naik hilang dari gabungan.
-  for (final sv in menuServer) {
-    if (sv.fotoUrl == null || sv.fotoUrl!.isEmpty) {
-      final lokal = menus.where((m) => m.id == sv.id).firstOrNull;
-      if (lokal != null && lokal.fotoUrl != null && lokal.fotoUrl!.isNotEmpty) {
-        sv.fotoUrl = lokal.fotoUrl;
+  final List<MenuItem> menuGabung;
+  if (menuJson == null) {
+    // Tarik gagal: data lokal dibiarkan (tersaring
+    // penanda), TIDAK ada unggahan buta yang bisa menimpa
+    // menu perangkat lain.
+    menuGabung = [for (final m in menus) if (!menuTerhapusSet.contains(m.id)) m];
+    if (!rincian.containsKey('menus')) catat('menus', 'Menu', false, 0, 'tarik menu gagal');
+  } else {
+    menuGabung = gabungMenu(
+      lokal: menus,
+      server: [for (final j in menuJson) MenuItem.fromJson(j)],
+      terhapus: menuTerhapusSet,
+      waktuHapus: waktuHapusMenu,
+    );
+    // Menu yang hidup lagi sesudah dihapus (cap lebih baru
+    // dari penanda) keluar dari daftar terhapus.
+    final hidupLagi = menuGabung.map((m) => m.id).toSet().intersection(menuTerhapusSet);
+    if (hidupLagi.isNotEmpty) {
+      menuTerhapusSet.removeAll(hidupLagi);
+      try {
+        await client
+            .from('avoera_items')
+            .delete()
+            .eq('business_key', kode)
+            .eq('jenis', jenisPenandaHapus)
+            .inFilter('id', [for (final u in hidupLagi) '$awalanPenandaMenu$u']);
+      } catch (_) {
+        // Penanda basi dibersihkan sinkron berikutnya; cap
+        // menu yang lebih baru tetap memenangkannya.
+      }
+    }
+    await unggah('menus', 'Menu', 'avoera_menus', [for (final m in menuGabung) barisData(m.id, m.toJson())]);
+    if (!tarikDulu && menuTerhapusSet.isNotEmpty) {
+      try {
+        final daftar = menuTerhapusSet.toList();
+        for (var i = 0; i < daftar.length; i += 200) {
+          final potong = daftar.sublist(i, i + 200 > daftar.length ? daftar.length : i + 200);
+          await client.from('avoera_menus').delete().eq('business_key', kode).inFilter('id', potong);
+        }
+        final belumAdaPenanda = menuTerhapusSet.difference(penandaMenuServer).toList();
+        if (belumAdaPenanda.isNotEmpty) {
+          await client.from('avoera_items').upsert([
+            for (final u in belumAdaPenanda)
+              {
+                'business_key': kode,
+                'jenis': jenisPenandaHapus,
+                'id': '$awalanPenandaMenu$u',
+                'data': {'diubahPada': sekarang},
+                'updated_at': sekarang,
+              },
+          ]);
+        }
+      } catch (e) {
+        // Diamkan — penanda lokal tetap menyaring gabungan
+        // perangkat ini dan dicoba lagi sinkron berikutnya.
+        // ignore: avoid_print
+        print('Bersihkan menu terhapus gagal: $e');
       }
     }
   }
-  final menuGabung = menuJson == null ? menus : gabung(menus, menuServer, (m) => m.id);
   // Bahan digabung sesudah data ekstra (mutasi) di bawah.
   // Baris pengaturan WAJIB disaring id 'main': sejak v0.22.0
   // tabel yang sama juga menyimpan baris blob 'extras', dan
@@ -1550,7 +1814,14 @@ Future<HasilSinkron> _kerjakanSinkron(
   // Baris pengaturan sudah ditarik di awal (penanda hapus
   // transaksi harus diketahui sebelum unggah).
   final cabangJson = await ambil('branches', 'avoera_branches');
-  final cabangGabung = cabangJson == null ? branches : gabung(branches, [for (final j in cabangJson) Branch.fromJson(j)], (b) => b.id);
+  final List<Branch> cabangGabung;
+  if (cabangJson == null) {
+    cabangGabung = branches;
+    if (!rincian.containsKey('branches')) catat('branches', 'Cabang', false, 0, 'tarik cabang gagal');
+  } else {
+    cabangGabung = gabungCabang(lokal: branches, server: [for (final j in cabangJson) Branch.fromJson(j)]);
+    await unggah('branches', 'Cabang', 'avoera_branches', [for (final b in cabangGabung) barisData(b.id, b.toJson())]);
+  }
   final txJson = await ambil('transactions', 'avoera_transactions');
   final txGabung = txJson == null
       ? [for (final t in transactions) if (!txTerhapusSet.contains(kunciTx(t))) t]
@@ -1759,10 +2030,14 @@ Future<HasilSinkron> _kerjakanSinkron(
     ingredients: bahanGabung,
     branches: cabangFinal,
     transactions: txGabung,
-    pengaturanServer: pengaturanServer,
+    // Shell menerapkan hasil GABUNGAN pengaturan
+    // (v0.62.1), bukan salinan server mentah — bagian yang
+    // dimenangkan edit lokal tidak revert di perangkat ini.
+    pengaturanServer: pengaturanGabung ?? pengaturanServer,
     extras: ekstraGabung,
     txTerhapus: txTerhapusSet,
     bahanTerhapus: bahanTerhapusSet,
+    menuTerhapus: menuTerhapusSet,
     rincian: daftar,
     dikenalBaru: dikenalBaru,
     ringkasan: gagal == 0

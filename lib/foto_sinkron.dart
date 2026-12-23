@@ -273,6 +273,7 @@ Future<HasilProsesFoto> prosesAntreanFoto({
       if (await hapusFotoAwan(settings, pathFotoMenu(kode, m.id))) {
         m.fotoUrl = null;
         m.fotoKotor = false;
+        m.diubahPada = DateTime.now();
         berubah = true;
       }
       continue;
@@ -284,6 +285,9 @@ Future<HasilProsesFoto> prosesAntreanFoto({
     if (await unggahFotoAwan(settings, path, bytes)) {
       m.fotoUrl = urlFotoPublik(settings.supabaseUrl, path, cap());
       m.fotoKotor = false;
+      // Cap ubah (v0.62.1): alamat foto baru tidak kalah
+      // dari salinan basi perangkat lain.
+      m.diubahPada = DateTime.now();
       terunggah++;
       berubah = true;
     }
@@ -294,6 +298,7 @@ Future<HasilProsesFoto> prosesAntreanFoto({
     if (await hapusFotoAwan(settings, pathLogoUsaha(kode))) {
       settings.businessPhotoUrl = null;
       settings.businessPhotoKotor = false;
+      settings.diubahPadaBagian['profil'] = DateTime.now().toUtc().toIso8601String();
       berubah = true;
     }
   }
@@ -310,6 +315,7 @@ Future<HasilProsesFoto> prosesAntreanFoto({
       final path = pathLogoUsaha(kode);
       if (await unggahFotoAwan(settings, path, bytes)) {
         settings.businessPhotoUrl = urlFotoPublik(settings.supabaseUrl, path, cap());
+        settings.diubahPadaBagian['profil'] = DateTime.now().toUtc().toIso8601String();
         settings.businessPhotoKotor = false;
         terunggah++;
         berubah = true;

@@ -11,8 +11,9 @@ import 'laporan_bersama.dart';
 /// dengan status stok (Aman / Kritis / Habis) terhadap batas
 /// minimum masing-masing bahan. Saring per status.
 class PersediaanScreen extends StatefulWidget {
-  const PersediaanScreen({super.key, required this.ingredients});
+  const PersediaanScreen({super.key, required this.ingredients, this.mutasi = const []});
   final List<Ingredient> ingredients;
+  final List<MutasiStok> mutasi;
 
   @override
   State<PersediaanScreen> createState() => _PersediaanScreenState();
@@ -26,7 +27,7 @@ class _PersediaanScreenState extends State<PersediaanScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final (total, rincian) = nilaiPersediaan(widget.ingredients);
+    final (total, rincian) = nilaiPersediaan(widget.ingredients, mutasi: widget.mutasi);
     final jumlahKritis = widget.ingredients.where((i) => _status(i) == 'Kritis').length;
     final jumlahHabis = widget.ingredients.where((i) => _status(i) == 'Habis').length;
     final tampil = rincian.where((r) {
@@ -49,7 +50,7 @@ class _PersediaanScreenState extends State<PersediaanScreen> {
           for (final b in rincian) [b.bahan.name, '${teksStok(b.stok)} ${b.satuan}', rupiah(b.hargaPokok), rupiah(b.nilai), _status(b.bahan)],
           ['TOTAL', '', '', rupiah(total), ''],
         ],
-        catatan: 'Nilai = stok terkini × harga pokok terkini. Status Kritis bila stok ≤ batas minimum bahan.',
+        catatan: 'Nilai = stok terkini × harga rata-rata kloter barang masuk (sama dengan Arus Stok & HPP). Status Kritis bila stok ≤ batas minimum bahan.',
       );
     }
 

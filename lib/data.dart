@@ -7,13 +7,13 @@ import 'package:avoera_pos/ikon.dart';
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.62.0';
+const appVersion = '0.62.1';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 109;
+const appBuild = 110;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -49,11 +49,15 @@ class AppSettings {
     List<String>? cabangTerhapus,
     List<String>? txTerhapus,
     List<String>? bahanTerhapus,
+    List<String>? menuTerhapus,
+    Map<String, String>? diubahPadaBagian,
   })  : branches = branches ?? [Branch(id: 'c1', name: 'Cabang Utama')],
         menuCategories = menuCategories ?? [],
         cabangTerhapus = cabangTerhapus ?? [],
         txTerhapus = txTerhapus ?? [],
         bahanTerhapus = bahanTerhapus ?? [],
+        menuTerhapus = menuTerhapus ?? [],
+        diubahPadaBagian = diubahPadaBagian ?? {},
         warnaTema = warnaTema ?? {'terang': {}, 'gelap': {}};
   String businessName;
   String businessAddress;
@@ -168,6 +172,23 @@ class AppSettings {
   /// sama dengan [txTerhapus].
   List<String> bahanTerhapus;
 
+  /// Id menu yang SENGAJA dihapus (v0.62.1). Pola sama
+  /// dengan [bahanTerhapus]: ikut sinkron lewat pengaturan
+  /// + baris penanda avoera_items, hanya boleh bertambah,
+  /// supaya hapus menu menyebar dan salinan perangkat basi
+  /// tidak menghidupkannya lagi. Menu yang ditambah lagi
+  /// (cap diubahPada lebih baru dari penanda) hidup lagi.
+  List<String> menuTerhapus;
+
+  /// Cap terakhir tiap BAGIAN pengaturan diubah (v0.62.1):
+  /// 'profil' (nama/alamat/telepon/logo), 'kategori',
+  /// 'persen' (service/pajak), 'margin', 'dapur', 'pin'.
+  /// Penentu pemenang gabungan pengaturan antar perangkat —
+  /// sebelum ini pengaturan diunggah utuh sebelum ditarik,
+  /// jadi perangkat basi/contoh menimpa profil usaha asli
+  /// di awan (insiden 22–23 Des). Kosong = data lama.
+  Map<String, String> diubahPadaBagian;
+
   Branch get activeBranch => branches.firstWhere((b) => b.id == activeBranchId, orElse: () => branches.first);
 
   Map<String, dynamic> toJson() => {
@@ -200,6 +221,8 @@ class AppSettings {
         'cabangTerhapus': cabangTerhapus,
         'txTerhapus': txTerhapus,
         'bahanTerhapus': bahanTerhapus,
+        'menuTerhapus': menuTerhapus,
+        'diubahPadaBagian': diubahPadaBagian,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) {
@@ -238,6 +261,8 @@ class AppSettings {
         cabangTerhapus: (j['cabangTerhapus'] as List?)?.map((e) => e.toString()).toList(),
         txTerhapus: (j['txTerhapus'] as List?)?.map((e) => e.toString()).toList(),
         bahanTerhapus: (j['bahanTerhapus'] as List?)?.map((e) => e.toString()).toList(),
+        menuTerhapus: (j['menuTerhapus'] as List?)?.map((e) => e.toString()).toList(),
+        diubahPadaBagian: (j['diubahPadaBagian'] as Map?)?.map((k, v) => MapEntry(k.toString(), v.toString())),
         versiAmbangMargin: (j['versiAmbangMargin'] as num?)?.toInt() ?? 0,
       );
   // Migrasi ambang margin (v0.30.0): data yang belum punya
@@ -488,6 +513,7 @@ class MenuItem {
     List<RecipeLine>? recipe,
     List<BundleLine>? bundle,
     List<VarianMenu>? varian,
+    this.diubahPada,
   })  : iconIndex = _iconIndexOf(icon),
         recipe = recipe ?? <RecipeLine>[],
         bundle = bundle ?? <BundleLine>[],
@@ -606,6 +632,13 @@ class MenuItem {
   /// mengabaikannya (berkas lokalnya tidak ada di sana).
   bool fotoKotor;
 
+  /// Cap terakhir menu ini diubah (v0.62.1): penentu
+  /// pemenang gabungan menu antar perangkat. Sebelumnya
+  /// menu diunggah utuh sebelum ditarik, jadi perangkat
+  /// basi (varian/resep/foto kosong) menimpa menu bagus di
+  /// awan (insiden 22–23 Des). Null = data lama.
+  DateTime? diubahPada;
+
   IconData get icon => menuIconChoices[iconIndex.clamp(0, menuIconChoices.length - 1)];
   set icon(IconData v) => iconIndex = _iconIndexOf(v);
 
@@ -628,6 +661,7 @@ class MenuItem {
         'recipe': recipe.map((r) => r.toJson()).toList(),
         'bundle': bundle.map((b) => b.toJson()).toList(),
         'varian': varian.map((v) => v.toJson()).toList(),
+        if (diubahPada != null) 'diubahPada': diubahPada!.toUtc().toIso8601String(),
       };
 
   factory MenuItem.fromJson(Map<String, dynamic> j) {
@@ -653,6 +687,7 @@ class MenuItem {
       bundle: (j['bundle'] as List?)?.map((e) => BundleLine.fromJson(e as Map<String, dynamic>)).toList(),
       // Data lama belum punya kunci 'varian' → menu biasa.
       varian: (j['varian'] as List?)?.map((e) => VarianMenu.fromJson(e as Map<String, dynamic>)).toList(),
+      diubahPada: DateTime.tryParse(j['diubahPada'] as String? ?? ''),
     );
   }
 }
@@ -733,17 +768,88 @@ Map<String, double> kebutuhanBahan(MenuItem m, List<MenuItem> semuaMenu, {List<I
   return hasil;
 }
 
+/// Harga satu kloter barang masuk (v0.62.1): total rupiah
+/// kloter itu, atau null bila harganya tidak tercatat
+/// (mutasi lama). Harga per satuan saja (tanpa total)
+/// dihitung dari jumlahnya.
+int? hargaKloterTotal(MutasiStok m) {
+  if (m.jenis != 'masuk' || m.jumlah <= 0) return null;
+  if (m.hargaTotal != null && m.hargaTotal! > 0) return m.hargaTotal;
+  if (m.hargaSatuan != null && m.hargaSatuan! > 0) return (m.jumlah * m.hargaSatuan!).round();
+  return null;
+}
+
+/// Ringkasan harga kloter satu bahan (v0.62.1, permintaan
+/// klien 23 Des): total rupiah bahan masuk + harga
+/// rata-rata TERTIMBANG per satuan dari kloter yang
+/// harganya tercatat. Contoh klien: kloter 9 kg
+/// Rp220.000 + kloter 10 kg Rp300.000 → total Rp520.000,
+/// rata-rata Rp520.000/19 kg ≈ Rp27.368/kg. Kloter tanpa
+/// harga tidak ikut rata-rata dan dihitung terpisah
+/// supaya tampilan bisa menyebut "dari 2 dari 3 kloter".
+({int totalRupiah, double totalQtyBerharga, int rataRata, int kloterBerharga, int kloterTotal}) ringkasHargaKloter(
+  List<MutasiStok> mutasi,
+  String ingredientId, {
+  DateTime? dari,
+  DateTime? sampai,
+}) {
+  final awal = dari == null ? null : DateTime(dari.year, dari.month, dari.day);
+  final akhir = sampai == null ? null : DateTime(sampai.year, sampai.month, sampai.day).add(const Duration(days: 1));
+  var totalRupiah = 0;
+  var totalQty = 0.0;
+  var berharga = 0;
+  var total = 0;
+  for (final m in mutasi) {
+    if (m.ingredientId != ingredientId || m.jenis != 'masuk' || m.jumlah <= 0) continue;
+    if (awal != null && m.waktu.isBefore(awal)) continue;
+    if (akhir != null && !m.waktu.isBefore(akhir)) continue;
+    total++;
+    final harga = hargaKloterTotal(m);
+    if (harga == null) continue;
+    berharga++;
+    totalRupiah += harga;
+    totalQty += m.jumlah;
+  }
+  return (
+    totalRupiah: totalRupiah,
+    totalQtyBerharga: totalQty,
+    rataRata: totalQty > 0 ? (totalRupiah / totalQty).round() : 0,
+    kloterBerharga: berharga,
+    kloterTotal: total,
+  );
+}
+
+/// Harga bahan yang dipakai SEMUA laporan (v0.62.1, satu
+/// sumber hitungan — permintaan klien "terhubung ke
+/// laporan-laporan lainnya"): rata-rata tertimbang kloter
+/// barang masuk yang harganya tercatat (semua waktu yang
+/// riwayatnya masih tersimpan), jatuh ke
+/// [Ingredient.costPerUnit] bila belum ada kloter
+/// berharga. Transaksi lama tidak berubah — ini hanya
+/// harga pokok untuk hitungan laporan saat ini.
+int hargaBahanEfektif(Ingredient bahan, List<MutasiStok> mutasi) {
+  final r = ringkasHargaKloter(mutasi, bahan.id);
+  return r.rataRata > 0 ? r.rataRata : bahan.costPerUnit;
+}
+
+/// Peta harga efektif per id bahan (lihat
+/// [hargaBahanEfektif]) untuk hitungan yang butuh banyak
+/// bahan sekaligus.
+Map<String, int> petaHargaEfektif(List<Ingredient> ingredients, List<MutasiStok> mutasi) =>
+    {for (final i in ingredients) i.id: hargaBahanEfektif(i, mutasi)};
+
 /// HPP (modal bahan) satu porsi [m] dari harga beli bahan.
 /// Bundle = jumlah HPP komponen × jumlahnya. Bahan yang harga
 /// belinya belum diisi menyumbang 0.
 /// HPP dari BAHAN saja (resep × harga beli) — tanpa kemasan
 /// & penyusutan. [namaVarian] memilih resep varian (v0.40.0).
-int hppBahanMenu(MenuItem m, List<MenuItem> semuaMenu, List<Ingredient> bahan, {String? namaVarian}) {
+int hppBahanMenu(MenuItem m, List<MenuItem> semuaMenu, List<Ingredient> bahan, {String? namaVarian, List<MutasiStok> mutasi = const []}) {
   final kebutuhan = kebutuhanBahan(m, semuaMenu, ingredients: bahan, namaVarian: namaVarian);
+  final harga = petaHargaEfektif(bahan, mutasi);
   var total = 0;
   kebutuhan.forEach((idBahan, qty) {
-    final b = bahan.where((i) => i.id == idBahan);
-    if (b.isNotEmpty) total += (qty * b.first.costPerUnit).round();
+    final h = harga[idBahan];
+    if (h != null) total += (qty * h).round();
   });
   return total;
 }
@@ -767,8 +873,8 @@ class RincianHpp {
 /// Rincian HPP satu porsi. Bila [namaVarian] cocok dengan
 /// varian menu ini (v0.40.0), resep + kemasan + waste-nya
 /// dari VARIAN itu; selain itu dari tingkat menu.
-RincianHpp rincianHppMenu(MenuItem m, List<MenuItem> semuaMenu, List<Ingredient> bahan, {String? namaVarian}) {
-  final b = hppBahanMenu(m, semuaMenu, bahan, namaVarian: namaVarian);
+RincianHpp rincianHppMenu(MenuItem m, List<MenuItem> semuaMenu, List<Ingredient> bahan, {String? namaVarian, List<MutasiStok> mutasi = const []}) {
+  final b = hppBahanMenu(m, semuaMenu, bahan, namaVarian: namaVarian, mutasi: mutasi);
   final v = namaVarian == null ? null : m.varianDariNama(namaVarian);
   final susut = (b * (v?.persenWaste ?? m.persenWaste) / 100).round();
   return RincianHpp(
@@ -780,8 +886,8 @@ RincianHpp rincianHppMenu(MenuItem m, List<MenuItem> semuaMenu, List<Ingredient>
 }
 
 /// HPP per porsi PENUH: bahan + penyusutan + kemasan utama.
-int hppMenu(MenuItem m, List<MenuItem> semuaMenu, List<Ingredient> bahan, {String? namaVarian}) =>
-    rincianHppMenu(m, semuaMenu, bahan, namaVarian: namaVarian).hppUtama;
+int hppMenu(MenuItem m, List<MenuItem> semuaMenu, List<Ingredient> bahan, {String? namaVarian, List<MutasiStok> mutasi = const []}) =>
+    rincianHppMenu(m, semuaMenu, bahan, namaVarian: namaVarian, mutasi: mutasi).hppUtama;
 
 /// Kode produk tampilan (gaya PRD-001 di referensi Kasaba) — diturunkan
 /// dari id menu supaya stabil walau urutan daftar berubah.
@@ -2347,6 +2453,11 @@ HasilLabaRugi hitungLabaRugi({
   required DateTime dari,
   required DateTime sampai,
   List<Pemasukan> pemasukan = const [],
+
+  /// Riwayat mutasi untuk harga rata-rata kloter
+  /// (v0.62.1): HPP memakai harga yang sama dengan
+  /// Laporan Arus Stok. Kosong = harga beli bahan.
+  List<MutasiStok> mutasi = const [],
 }) {
   final awal = DateTime(dari.year, dari.month, dari.day);
   final akhir = DateTime(sampai.year, sampai.month, sampai.day).add(const Duration(days: 1));
@@ -2383,7 +2494,7 @@ HasilLabaRugi hitungLabaRugi({
         takDikenal++;
         continue;
       }
-      hpp += hppMenu(m, menus, ingredients, namaVarian: namaVarian) * l.qty;
+      hpp += hppMenu(m, menus, ingredients, namaVarian: namaVarian, mutasi: mutasi) * l.qty;
     }
   }
 
@@ -2600,13 +2711,15 @@ class RincianPersediaan {
 /// Nilai persediaan semua bahan dari stok & harga pokok
 /// TERKINI. Mengembalikan (total, rincian terurut nilai
 /// terbesar dulu). Dipakai Laporan Persediaan & Neraca.
-(int, List<RincianPersediaan>) nilaiPersediaan(List<Ingredient> ingredients) {
+(int, List<RincianPersediaan>) nilaiPersediaan(List<Ingredient> ingredients, {List<MutasiStok> mutasi = const []}) {
+  final harga = petaHargaEfektif(ingredients, mutasi);
   final rincian = <RincianPersediaan>[];
   var total = 0;
   for (final ing in ingredients) {
-    final nilai = ing.stock <= 0 ? 0 : (ing.stock * ing.costPerUnit).round();
+    final hargaPokok = harga[ing.id] ?? ing.costPerUnit;
+    final nilai = ing.stock <= 0 ? 0 : (ing.stock * hargaPokok).round();
     total += nilai;
-    rincian.add(RincianPersediaan(bahan: ing, stok: ing.stock, satuan: ing.unit, hargaPokok: ing.costPerUnit, nilai: nilai));
+    rincian.add(RincianPersediaan(bahan: ing, stok: ing.stock, satuan: ing.unit, hargaPokok: hargaPokok, nilai: nilai));
   }
   rincian.sort((a, b) => b.nilai.compareTo(a.nilai));
   return (total, rincian);
@@ -2670,6 +2783,7 @@ HasilNeraca hitungNeraca({
   required List<Hutang> hutang,
   required String branchId,
   required DateTime tanggal,
+  List<MutasiStok> mutasi = const [],
 }) {
   final batas = DateTime(tanggal.year, tanggal.month, tanggal.day).add(const Duration(days: 1));
   bool sampaikah(DateTime t) => t.isBefore(batas);
@@ -2704,7 +2818,7 @@ HasilNeraca hitungNeraca({
     utangTotal += h.jumlah;
     jumlahUtang++;
   }
-  final (totalStok, rincianStok) = nilaiPersediaan(ingredients);
+  final (totalStok, rincianStok) = nilaiPersediaan(ingredients, mutasi: mutasi);
   final laba = hitungLabaRugi(
     transactions: transactions,
     menus: menus,
@@ -2713,6 +2827,7 @@ HasilNeraca hitungNeraca({
     branchId: branchId,
     dari: DateTime(2000),
     sampai: tanggal,
+      mutasi: mutasi,
   );
   return HasilNeraca(
     kasTunai: kasMasuk - biaya,
@@ -2786,9 +2901,14 @@ HasilArusKas hitungArusKas({
   final awal = DateTime(dari.year, dari.month, dari.day);
   final akhir = DateTime(sampai.year, sampai.month, sampai.day).add(const Duration(days: 1));
   bool diCabang(String b) => b.isEmpty || b == branchId;
-  final hargaPokok = <String, int>{for (final i in ingredients) i.id: i.costPerUnit};
-  final hargaPerNama = <String, int>{for (final i in ingredients) i.name: i.costPerUnit};
+  final hargaPokok = petaHargaEfektif(ingredients, mutasi);
+  final hargaPerNama = <String, int>{for (final i in ingredients) i.name: hargaPokok[i.id] ?? i.costPerUnit};
   int nilaiMasuk(MutasiStok m) {
+    // Harga kloter tercatat menang (v0.62.1): nilai yang
+    // benar-benar dibayar saat itu, sama dengan Laporan
+    // Pembelian & Arus Stok.
+    final kloter = hargaKloterTotal(m);
+    if (kloter != null) return kloter;
     final harga = hargaPokok[m.ingredientId] ?? hargaPerNama[m.namaBahan] ?? 0;
     return (m.jumlah * harga).round();
   }
@@ -2848,7 +2968,21 @@ HasilArusKas hitungArusKas({
 /// riwayat mutasi gudang). [terpakai] = jumlah terjual
 /// (mutasi 'jual' tersimpan negatif → dibalik positif).
 class RekapArusStok {
-  RekapArusStok({required this.nama, required this.satuan, required this.masuk, required this.terpakai, required this.opname, required this.edit, required this.peristiwa});
+  RekapArusStok({
+    required this.ingredientId,
+    required this.nama,
+    required this.satuan,
+    required this.masuk,
+    required this.terpakai,
+    required this.opname,
+    required this.edit,
+    required this.peristiwa,
+    this.totalRupiahMasuk = 0,
+    this.rataRataHarga = 0,
+    this.kloterBerharga = 0,
+    this.kloterTotal = 0,
+  });
+  final String ingredientId;
   final String nama;
   final String satuan;
   final double masuk;
@@ -2856,6 +2990,16 @@ class RekapArusStok {
   final double opname;
   final double edit;
   final int peristiwa;
+
+  /// Total rupiah bahan masuk periode ini + harga
+  /// rata-rata tertimbang per satuan (v0.62.1, permintaan
+  /// klien 23 Des — tampil di samping Bersih). Hanya dari
+  /// kloter yang harganya tercatat; [kloterBerharga] dari
+  /// [kloterTotal] kloter masuk periode ini.
+  final int totalRupiahMasuk;
+  final int rataRataHarga;
+  final int kloterBerharga;
+  final int kloterTotal;
   double get perubahanBersih => masuk - terpakai + opname + edit;
 }
 
@@ -2892,11 +3036,38 @@ List<RekapArusStok> ringkasArusStok(List<MutasiStok> mutasi, {required DateTime 
       peristiwa: (lama?.peristiwa ?? 0) + 1,
     );
   }
-  final hasil = per.values
-      .map((r) => RekapArusStok(nama: r.nama, satuan: r.satuan, masuk: r.masuk, terpakai: -r.jual, opname: r.opname, edit: r.edit, peristiwa: r.peristiwa))
-      .toList()
+  final hasil = per.entries.map((e) {
+    final r = e.value;
+    final kloter = ringkasHargaKloter(mutasi, e.key, dari: dari, sampai: sampai);
+    return RekapArusStok(
+      ingredientId: e.key,
+      nama: r.nama,
+      satuan: r.satuan,
+      masuk: r.masuk,
+      terpakai: -r.jual,
+      opname: r.opname,
+      edit: r.edit,
+      peristiwa: r.peristiwa,
+      totalRupiahMasuk: kloter.totalRupiah,
+      rataRataHarga: kloter.rataRata,
+      kloterBerharga: kloter.kloterBerharga,
+      kloterTotal: kloter.kloterTotal,
+    );
+  }).toList()
     ..sort((a, b) => a.nama.compareTo(b.nama));
   return hasil;
+}
+
+/// Rincian peristiwa satu bahan dalam periode (v0.62.1,
+/// permintaan klien 23 Des: "peristiwanya apakah bisa
+/// dilihat kapan dan berapa penambahannya"): semua mutasi
+/// bahan itu, urut TERBARU dulu, lengkap dengan harga
+/// kloternya untuk barang masuk.
+List<MutasiStok> rincianPeristiwaBahan(List<MutasiStok> mutasi, String ingredientId, {required DateTime dari, required DateTime sampai}) {
+  final awal = DateTime(dari.year, dari.month, dari.day);
+  final akhir = DateTime(sampai.year, sampai.month, sampai.day).add(const Duration(days: 1));
+  return mutasi.where((m) => m.ingredientId == ingredientId && !m.waktu.isBefore(awal) && m.waktu.isBefore(akhir)).toList()
+    ..sort((a, b) => b.waktu.compareTo(a.waktu));
 }
 
 // ---------- Laporan Penjualan per Kategori & per Faktur ----------
@@ -3038,9 +3209,11 @@ HasilPenjualanPerKategori ringkasPenjualanPerKategori({
 }
 
 /// Hasil hitung Laporan Pembelian: semua mutasi barang masuk
-/// dalam periode, dinilai harga pokok bahan SAAT INI (mutasi
-/// tidak menyimpan harga saat kejadian — dijelaskan di
-/// layar). [entri] terurut terbaru dulu.
+/// dalam periode. Nilai tiap kloter memakai harga kloter
+/// yang tercatat saat barang masuk (v0.62.1); kloter lama
+/// tanpa harga dinilai harga efektif bahan saat ini
+/// (rata-rata kloter / harga beli — satu sumber dengan
+/// Arus Stok & HPP). [entri] terurut terbaru dulu.
 class HasilPembelian {
   HasilPembelian({required this.totalNilai, required this.totalQty, required this.entri, required this.perBahan});
   final int totalNilai;
@@ -3052,8 +3225,8 @@ class HasilPembelian {
 HasilPembelian ringkasPembelian(List<MutasiStok> mutasi, List<Ingredient> ingredients, {required DateTime dari, required DateTime sampai}) {
   final awal = DateTime(dari.year, dari.month, dari.day);
   final akhir = DateTime(sampai.year, sampai.month, sampai.day).add(const Duration(days: 1));
-  final hargaPokok = <String, int>{for (final i in ingredients) i.id: i.costPerUnit};
-  final hargaPerNama = <String, int>{for (final i in ingredients) i.name: i.costPerUnit};
+  final hargaPokok = petaHargaEfektif(ingredients, mutasi);
+  final hargaPerNama = <String, int>{for (final i in ingredients) i.name: hargaPokok[i.id] ?? i.costPerUnit};
   final entri = <(MutasiStok, int)>[];
   final per = <String, ({String nama, String satuan, double qty, int nilai})>{};
   var totalNilai = 0;
@@ -3062,7 +3235,7 @@ HasilPembelian ringkasPembelian(List<MutasiStok> mutasi, List<Ingredient> ingred
     ..sort((a, b) => b.waktu.compareTo(a.waktu));
   for (final m in masuk) {
     final harga = hargaPokok[m.ingredientId] ?? hargaPerNama[m.namaBahan] ?? 0;
-    final nilai = (m.jumlah * harga).round();
+    final nilai = hargaKloterTotal(m) ?? (m.jumlah * harga).round();
     entri.add((m, nilai));
     totalNilai += nilai;
     totalQty += m.jumlah;
@@ -3083,7 +3256,7 @@ HasilPembelian ringkasPembelian(List<MutasiStok> mutasi, List<Ingredient> ingred
 /// Satu cabang usaha. Multi-cabang: menu/stok masih bersama
 /// (menu pusat), transaksi tercatat per cabang.
 class Branch {
-  Branch({required this.id, required this.name, this.address = '', this.phone = ''});
+  Branch({required this.id, required this.name, this.address = '', this.phone = '', this.diubahPada});
   final String id;
   String name;
 
@@ -3091,12 +3264,25 @@ class Branch {
   String address;
   String phone;
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'address': address, 'phone': phone};
+  /// Cap terakhir cabang diubah (v0.62.1, pola menu):
+  /// gabungan cabang antar perangkat dimenangkan cap
+  /// terbaru, perangkat basi tidak menimpa nama/alamat
+  /// cabang yang lebih baru. Null = data lama.
+  DateTime? diubahPada;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'address': address,
+        'phone': phone,
+        if (diubahPada != null) 'diubahPada': diubahPada!.toUtc().toIso8601String(),
+      };
   factory Branch.fromJson(Map<String, dynamic> j) => Branch(
         id: j['id'] as String,
         name: j['name'] as String? ?? 'Cabang',
         address: j['address'] as String? ?? '',
         phone: j['phone'] as String? ?? '',
+        diubahPada: DateTime.tryParse(j['diubahPada'] as String? ?? ''),
       );
 }
 
@@ -3183,6 +3369,8 @@ class MutasiStok {
     required this.satuan,
     this.catatan = '',
     DateTime? waktu,
+    this.hargaTotal,
+    this.hargaSatuan,
   })  : id = id ?? 'm${DateTime.now().microsecondsSinceEpoch}',
         waktu = waktu ?? DateTime.now();
 
@@ -3198,6 +3386,15 @@ class MutasiStok {
   final String catatan;
   final DateTime waktu;
 
+  /// Harga kloter barang masuk ini (v0.62.1, permintaan
+  /// klien 23 Des): total rupiah yang dibayar untuk jumlah
+  /// ini + harga per satuannya saat itu. Hanya mutasi
+  /// 'masuk' yang mengisinya. Null = mutasi lama sebelum
+  /// harga dicatat / harga memang tidak diisi — tampilan
+  /// menulis "harga tidak tercatat", tidak mengarang.
+  final int? hargaTotal;
+  final int? hargaSatuan;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'ingredientId': ingredientId,
@@ -3208,6 +3405,8 @@ class MutasiStok {
         'satuan': satuan,
         'catatan': catatan,
         'waktu': waktu.toIso8601String(),
+        if (hargaTotal != null) 'hargaTotal': hargaTotal,
+        if (hargaSatuan != null) 'hargaSatuan': hargaSatuan,
       };
 
   factory MutasiStok.fromJson(Map<String, dynamic> j) => MutasiStok(
@@ -3220,5 +3419,7 @@ class MutasiStok {
         satuan: j['satuan'] as String? ?? '',
         catatan: j['catatan'] as String? ?? '',
         waktu: DateTime.tryParse(j['waktu'] as String? ?? ''),
+        hargaTotal: (j['hargaTotal'] as num?)?.toInt(),
+        hargaSatuan: (j['hargaSatuan'] as num?)?.toInt(),
       );
 }
