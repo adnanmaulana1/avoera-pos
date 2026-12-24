@@ -211,6 +211,7 @@ class _RincianPeristiwaBahanScreen extends StatelessWidget {
         'jual' => 'Terpakai Penjualan',
         'opname' => 'Opname',
         'reset' => 'Reset Penjualan',
+        'reset-stok' => 'Reset Stok',
         _ => 'Edit Manual',
       };
 

@@ -141,7 +141,7 @@ Future<double?> tanyaTakaranResep(BuildContext context, String judul, double awa
         final b = bahan;
         final keStok = b == null ? qty : qty * faktorResepKeStok(b);
         final biaya = b == null ? 0 : (keStok * b.costPerUnit).round();
-        final janggal = b != null && qty >= 1 && (b.satuanResep == 'kg' || b.satuanResep == 'liter');
+        final janggal = b != null && takaranResepJanggal(b, qty);
         return AlertDialog(
           title: Text(judul),
           content: Column(
@@ -250,14 +250,30 @@ class EditorResepBahan extends StatelessWidget {
                       Text(_namaBahan(r.ingredientId), style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
                       Builder(builder: (_) {
                         final b = ingredients.where((i) => i.id == r.ingredientId).firstOrNull;
-                        if (b == null) return const SizedBox.shrink();
+                        if (b == null) {
+                          return Text(
+                            'Bahan ini sudah terhapus — modalnya tidak terhitung di HPP. Hapus baris ini atau ganti bahannya.',
+                            style: AppText.caption.copyWith(color: AppColors.danger, fontWeight: FontWeight.w600),
+                          );
+                        }
                         final keStok = r.qty * faktorResepKeStok(b);
                         final biaya = (keStok * b.costPerUnit).round();
-                        return Text(
-                          '${_teksTakaran(r.qty)} ${b.satuanResep}/porsi'
-                          '${b.satuanResep != b.unit ? ' = ${_teksTakaran(keStok)} ${b.unit}' : ''}'
-                          '${b.costPerUnit > 0 ? ' · ${rupiah(biaya)}/porsi' : ' · harga belum diisi'}',
-                          style: AppText.caption.copyWith(color: AppColors.muted),
+                        final janggal = takaranResepJanggal(b, r.qty);
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${_teksTakaran(r.qty)} ${b.satuanResep}/porsi'
+                              '${b.satuanResep != b.unit ? ' = ${_teksTakaran(keStok)} ${b.unit}' : ''}'
+                              '${b.costPerUnit > 0 ? ' · ${rupiah(biaya)}/porsi' : ' · harga belum diisi'}',
+                              style: AppText.caption.copyWith(color: AppColors.muted),
+                            ),
+                            if (janggal)
+                              Text(
+                                'Takaran janggal untuk satu porsi — tidak ikut dihitung HPP. Kalau maksudnya gram/ml, ubah satuan resep bahan ini di Stok Bahan.',
+                                style: AppText.caption.copyWith(color: AppColors.danger, fontWeight: FontWeight.w600),
+                              ),
+                          ],
                         );
                       }),
                     ],

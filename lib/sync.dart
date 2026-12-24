@@ -168,6 +168,7 @@ DataEkstra gabungEkstra({
   required bool strukKotor,
   required bool draftKotor,
   Map<String, Set<String>> kotor = const {},
+  Set<String> pengeluaranTerhapus = const {},
 }) {
   List<T> per<T>(String sub, List<T> lo, List<T> sv, String Function(T) idOf) {
     // Id yang BERUBAH di perangkat ini sejak sinkron terakhir
@@ -210,7 +211,9 @@ DataEkstra gabungEkstra({
   final mutasi = per('mutasi', lokal.mutasi, server.mutasi, (m) => m.id)..sort((a, b) => b.waktu.compareTo(a.waktu));
   return DataEkstra(
     promos: per('promos', lokal.promos, server.promos, (p) => p.id),
-    expenses: per('expenses', lokal.expenses, server.expenses, (e) => e.id),
+    // Penanda hapus pengeluaran (v0.62.2) menyaring
+    // salinan blob perangkat lama yang masih memuatnya.
+    expenses: per('expenses', lokal.expenses, server.expenses, (e) => e.id).where((e) => !pengeluaranTerhapus.contains(e.id)).toList(),
     hutang: per('hutang', lokal.hutang, server.hutang, (h) => h.id),
     mutasi: mutasi,
     sesi: per('sesi', lokal.sesi, server.sesi, (s) => s.id),
@@ -540,7 +543,7 @@ Map<String, dynamic> gabungPengaturan({required Map<String, dynamic> lokal, requ
   }
 
   // Penanda hapus: union, hanya boleh bertambah.
-  for (final kunci in ['cabangTerhapus', 'txTerhapus', 'bahanTerhapus', 'menuTerhapus']) {
+  for (final kunci in ['cabangTerhapus', 'txTerhapus', 'bahanTerhapus', 'menuTerhapus', 'pengeluaranTerhapus']) {
     final gabung = <String>{
       ...((lokal[kunci] as List?)?.map((e) => e.toString()) ?? const <String>[]),
       ...((server[kunci] as List?)?.map((e) => e.toString()) ?? const <String>[]),
@@ -1001,11 +1004,33 @@ HasilGabungBaris gabungBarisEkstra({
           }
           menang = null;
         }
-      } else if (tanda != null && r == null) {
+      } else if (tanda != null) {
         // Dihapus perangkat lain; lokal tidak berubah →
-        // terima penghapusan. Blob yang masih memuatnya
-        // (perangkat lama) diabaikan.
-        menang = null;
+        // terima penghapusan. Penanda menang juga atas
+        // BARIS yang diunggah ulang perangkat lama/basi
+        // (v0.62.2, Grab Barang "ada terus" di lapangan):
+        // sebelumnya penanda hanya menang bila baris
+        // server kosong, jadi unggahan ulang barisnya
+        // menghidupkan pengeluaran itu lagi. Salinan hidup
+        // hanya menang bila cap ubahnya tegas lebih baru
+        // dari cap penanda (diedit/ditambah lagi sesudah
+        // dihapus); cap kosong/lama kalah.
+        final capTanda = _capItem(tanda);
+        Map<String, dynamic>? hidupLagi;
+        for (final calon in [r, b, l]) {
+          final cap = _capItem(calon);
+          if (calon != null && cap != null && (capTanda == null || cap.isAfter(capTanda))) {
+            if (hidupLagi == null || cap.isAfter(_capItem(hidupLagi)!)) hidupLagi = calon;
+          }
+        }
+        if (hidupLagi != null) {
+          menang = hidupLagi;
+          if (r == null || !_samaIsiItem(r, hidupLagi)) antreUpsert(sub, id, menang);
+          hapusBaris.add((jenis: jenisPenandaHapus, id: '$sub:$id'));
+        } else {
+          if (r != null) hapusBaris.add((jenis: sub, id: id));
+          menang = null;
+        }
       } else if (rBerubah && bBerubah && !blobMembukaLagi) {
         final rr = r;
         final bb = b!;
@@ -1129,6 +1154,7 @@ class HasilSinkron {
     this.txTerhapus = const {},
     this.bahanTerhapus = const {},
     this.menuTerhapus = const {},
+    this.pengeluaranTerhapus = const {},
   });
   final List<MenuItem> menus;
   final List<Ingredient> ingredients;
@@ -1155,6 +1181,11 @@ class HasilSinkron {
   /// dengan [bahanTerhapus]. Shell menyimpannya ke
   /// pengaturan.
   final Set<String> menuTerhapus;
+
+  /// Gabungan penanda hapus pengeluaran (v0.62.2), pola
+  /// sama dengan [menuTerhapus]. Shell menyimpannya ke
+  /// pengaturan.
+  final Set<String> pengeluaranTerhapus;
 
   /// Hasil per tabel (untuk halaman Status Sinkronisasi):
   /// mana yang berhasil terkirim, mana yang gagal + sebabnya.
@@ -1557,6 +1588,7 @@ Future<HasilSinkron> _kerjakanSinkron(
   final waktuHapusBahan = <String, DateTime>{};
   final penandaMenuServer = <String>{};
   final waktuHapusMenu = <String, DateTime>{};
+  final penandaPengeluaranServer = <String>{};
   try {
     final rows = await client.from('avoera_items').select('id,data,updated_at').eq('business_key', kode).eq('jenis', jenisPenandaHapus);
     for (final r in rows) {
@@ -1569,6 +1601,7 @@ Future<HasilSinkron> _kerjakanSinkron(
         final waktu = DateTime.tryParse('${dataPenanda?['diubahPada'] ?? r['updated_at'] ?? ''}');
         if (waktu != null) waktuHapusBahan[idBahan] = waktu;
       }
+      if (id.startsWith('expenses:')) penandaPengeluaranServer.add(id.substring('expenses:'.length));
       if (id.startsWith(awalanPenandaMenu)) {
         final idMenu = id.substring(awalanPenandaMenu.length);
         penandaMenuServer.add(idMenu);
@@ -1608,6 +1641,17 @@ Future<HasilSinkron> _kerjakanSinkron(
     ...((pengaturanServer?['menuTerhapus'] as List?)?.map((e) => e.toString()) ?? const <String>[]),
     ...penandaMenuServer,
     if (!tarikDulu) ...(dikenal['menus'] ?? const <String>{}).difference({for (final m in menus) m.id}),
+  };
+  // Penanda hapus pengeluaran (v0.62.2): pengaturan
+  // lokal + server + baris penanda expenses:<id>.
+  // Pengeluaran berpenanda disaring dari gabungan,
+  // barisnya dihapus, penandanya dipasang — hapus
+  // pengeluaran nempel walau perangkat lama mengunggah
+  // ulang salinannya (laporan klien 23 Des).
+  final pengeluaranTerhapusSet = <String>{
+    ...settings.pengeluaranTerhapus,
+    ...((pengaturanServer?['pengeluaranTerhapus'] as List?)?.map((e) => e.toString()) ?? const <String>[]),
+    ...penandaPengeluaranServer,
   };
   if (!tarikDulu && txTerhapusSet.isNotEmpty) {
     try {
@@ -1714,12 +1758,14 @@ Future<HasilSinkron> _kerjakanSinkron(
   final pengaturanLokalAman = _pengaturanAman(settings)
     ..['txTerhapus'] = txTerhapusSet.toList()
     ..['bahanTerhapus'] = bahanTerhapusSet.toList()
-    ..['menuTerhapus'] = menuTerhapusSet.toList();
+    ..['menuTerhapus'] = menuTerhapusSet.toList()
+    ..['pengeluaranTerhapus'] = pengeluaranTerhapusSet.toList();
   final pengaturanGabung = pengaturanTarikGagal ? null : gabungPengaturan(lokal: pengaturanLokalAman, server: pengaturanServer);
   if (pengaturanGabung != null) {
     pengaturanGabung['txTerhapus'] = txTerhapusSet.toList();
     pengaturanGabung['bahanTerhapus'] = bahanTerhapusSet.toList();
     pengaturanGabung['menuTerhapus'] = menuTerhapusSet.toList();
+    pengaturanGabung['pengeluaranTerhapus'] = pengeluaranTerhapusSet.toList();
     await unggah('settings', 'Pengaturan', 'avoera_settings', [barisData('main', pengaturanGabung)], walauKosong: true);
   } else if (!tarikDulu) {
     catat('settings', 'Pengaturan', false, 0, 'tarik pengaturan gagal');
@@ -1871,7 +1917,7 @@ Future<HasilSinkron> _kerjakanSinkron(
 
       if (barisServer == null) {
         final server = serverJson == null ? DataEkstra() : DataEkstra.fromJson(serverJson);
-        final gab = gabungEkstra(lokal: extras, server: server, dikenal: dikenal, strukKotor: strukKotor, draftKotor: draftKotor, kotor: ekstraKotor);
+        final gab = gabungEkstra(lokal: extras, server: server, dikenal: dikenal, strukKotor: strukKotor, draftKotor: draftKotor, kotor: ekstraKotor, pengeluaranTerhapus: pengeluaranTerhapusSet);
         ekstraGabung = gab;
         try {
           // Tarik-dulu: blob tidak ditulis ulang (anti-timpa).
@@ -1932,6 +1978,59 @@ Future<HasilSinkron> _kerjakanSinkron(
       }
     } catch (e) {
       catat('extras', 'Data Lainnya', false, 0, e);
+    }
+  }
+
+  // Pengeluaran berpenanda hapus (v0.62.2) disaring dari
+  // hasil gabungan apa pun jalurnya (baris/blob), baris
+  // awannya dihapus, dan penanda yang belum ada barisnya
+  // dipasang supaya penghapusan menyebar. Pengeluaran
+  // yang ditambah lagi di perangkat ini sudah dicabut
+  // penandanya oleh shell saat ditambah/diedit.
+  if (ekstraGabung != null && pengeluaranTerhapusSet.isNotEmpty) {
+    final g = ekstraGabung;
+    if (g.expenses.any((e) => pengeluaranTerhapusSet.contains(e.id))) {
+      ekstraGabung = DataEkstra(
+        promos: g.promos,
+        expenses: [for (final e in g.expenses) if (!pengeluaranTerhapusSet.contains(e.id)) e],
+        hutang: g.hutang,
+        mutasi: g.mutasi,
+        sesi: g.sesi,
+        dapur: g.dapur,
+        pemasukan: g.pemasukan,
+        kasir: g.kasir,
+        loginPerangkat: g.loginPerangkat,
+        struk: g.struk,
+        draft: g.draft,
+      );
+      ekstraDikenal['x:expenses'] = {for (final e in ekstraGabung.expenses) e.id};
+    }
+    if (!tarikDulu) {
+      try {
+        final daftar = pengeluaranTerhapusSet.toList();
+        for (var i = 0; i < daftar.length; i += 200) {
+          final potong = daftar.sublist(i, i + 200 > daftar.length ? daftar.length : i + 200);
+          await client.from('avoera_items').delete().eq('business_key', kode).eq('jenis', 'expenses').inFilter('id', potong);
+        }
+        final belumAdaPenanda = pengeluaranTerhapusSet.difference(penandaPengeluaranServer).toList();
+        if (belumAdaPenanda.isNotEmpty) {
+          await client.from('avoera_items').upsert([
+            for (final u in belumAdaPenanda)
+              {
+                'business_key': kode,
+                'jenis': jenisPenandaHapus,
+                'id': 'expenses:$u',
+                'data': {'diubahPada': sekarang},
+                'updated_at': sekarang,
+              },
+          ]);
+        }
+      } catch (e) {
+        // Diamkan — penanda lokal tetap menyaring gabungan
+        // perangkat ini dan dicoba lagi sinkron berikutnya.
+        // ignore: avoid_print
+        print('Bersihkan pengeluaran terhapus gagal: $e');
+      }
     }
   }
 
@@ -2038,6 +2137,7 @@ Future<HasilSinkron> _kerjakanSinkron(
     txTerhapus: txTerhapusSet,
     bahanTerhapus: bahanTerhapusSet,
     menuTerhapus: menuTerhapusSet,
+    pengeluaranTerhapus: pengeluaranTerhapusSet,
     rincian: daftar,
     dikenalBaru: dikenalBaru,
     ringkasan: gagal == 0

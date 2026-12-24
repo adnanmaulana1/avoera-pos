@@ -67,6 +67,36 @@ class _PersediaanScreenState extends State<PersediaanScreen> {
             nilai: rupiah(total),
             keterangan: '${widget.ingredients.length} bahan · $jumlahKritis kritis · $jumlahHabis habis',
           ),
+          // Peringatan harga janggal (v0.62.2): harga per
+          // pcs ratusan ribu — pola harga satu pak yang
+          // dimasukkan sebagai harga per pcs (Cup klien
+          // Rp750.000/pcs) — membuat nilai persediaan dan
+          // HPP meledak. Data tidak diubah diam-diam;
+          // pemilik membetulkan lewat Total Harga Beli.
+          Builder(builder: (context) {
+            final janggal = [
+              for (final i in widget.ingredients)
+                if (hargaSatuanJanggal(baru: hargaBahanEfektif(i, widget.mutasi), lama: 0, unit: i.unit)) i,
+            ];
+            if (janggal.isEmpty) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.md),
+              child: Container(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                decoration: BoxDecoration(
+                  color: AppColors.warningSoft,
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  border: Border.all(color: AppColors.warningBorder),
+                ),
+                child: Text(
+                  'Harga ${janggal.map((i) => '${i.name} ${rupiah(hargaBahanEfektif(i, widget.mutasi))}/${i.unit}').join(', ')} kelihatan janggal — '
+                  'sepertinya harga satu pak dimasukkan sebagai harga per ${janggal.first.unit}. Nilai persediaan dan HPP ikut membengkak. '
+                  'Betulkan lewat Barang Masuk mode Total Harga Beli.',
+                  style: AppText.small.copyWith(color: AppColors.ink),
+                ),
+              ),
+            );
+          }),
           const SizedBox(height: AppSpacing.lg),
           FilterChipRow(
             children: [

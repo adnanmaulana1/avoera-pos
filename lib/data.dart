@@ -7,13 +7,13 @@ import 'package:avoera_pos/ikon.dart';
 // ---------- Info aplikasi (satu sumber: popup Info Aplikasi, kaki sidebar) ----------
 // appVersion WAJIB sama dengan angka di depan '+' pada version di pubspec.yaml.
 const appName = 'Avorea POS';
-const appVersion = '0.62.1';
+const appVersion = '0.62.2';
 
 /// Nomor build aplikasi — WAJIB sama dengan angka sesudah '+'
 /// pada version di pubspec.yaml. Dipakai fitur pembaruan dalam
 /// aplikasi (lib/update.dart) untuk membandingkan dengan versi
 /// terbaru di server.
-const appBuild = 110;
+const appBuild = 111;
 
 // ---------- Pengaturan (tersimpan permanen) ----------
 class AppSettings {
@@ -50,6 +50,7 @@ class AppSettings {
     List<String>? txTerhapus,
     List<String>? bahanTerhapus,
     List<String>? menuTerhapus,
+    List<String>? pengeluaranTerhapus,
     Map<String, String>? diubahPadaBagian,
   })  : branches = branches ?? [Branch(id: 'c1', name: 'Cabang Utama')],
         menuCategories = menuCategories ?? [],
@@ -57,6 +58,7 @@ class AppSettings {
         txTerhapus = txTerhapus ?? [],
         bahanTerhapus = bahanTerhapus ?? [],
         menuTerhapus = menuTerhapus ?? [],
+        pengeluaranTerhapus = pengeluaranTerhapus ?? [],
         diubahPadaBagian = diubahPadaBagian ?? {},
         warnaTema = warnaTema ?? {'terang': {}, 'gelap': {}};
   String businessName;
@@ -180,6 +182,15 @@ class AppSettings {
   /// (cap diubahPada lebih baru dari penanda) hidup lagi.
   List<String> menuTerhapus;
 
+  /// Id pengeluaran yang SENGAJA dihapus (v0.62.2, laporan
+  /// klien 23 Des: Grab Barang Rp100.000 "ada terus").
+  /// Penanda dua lapis seperti [menuTerhapus]: ikut sinkron
+  /// lewat pengaturan + baris penanda avoera_items
+  /// (`expenses:<id>`), hanya boleh bertambah, supaya
+  /// salinan perangkat lama/basi yang mengunggah ulang
+  /// barisnya tidak menghidupkan pengeluaran itu lagi.
+  List<String> pengeluaranTerhapus;
+
   /// Cap terakhir tiap BAGIAN pengaturan diubah (v0.62.1):
   /// 'profil' (nama/alamat/telepon/logo), 'kategori',
   /// 'persen' (service/pajak), 'margin', 'dapur', 'pin'.
@@ -222,6 +233,7 @@ class AppSettings {
         'txTerhapus': txTerhapus,
         'bahanTerhapus': bahanTerhapus,
         'menuTerhapus': menuTerhapus,
+        'pengeluaranTerhapus': pengeluaranTerhapus,
         'diubahPadaBagian': diubahPadaBagian,
       };
 
@@ -262,6 +274,7 @@ class AppSettings {
         txTerhapus: (j['txTerhapus'] as List?)?.map((e) => e.toString()).toList(),
         bahanTerhapus: (j['bahanTerhapus'] as List?)?.map((e) => e.toString()).toList(),
         menuTerhapus: (j['menuTerhapus'] as List?)?.map((e) => e.toString()).toList(),
+        pengeluaranTerhapus: (j['pengeluaranTerhapus'] as List?)?.map((e) => e.toString()).toList(),
         diubahPadaBagian: (j['diubahPadaBagian'] as Map?)?.map((k, v) => MapEntry(k.toString(), v.toString())),
         versiAmbangMargin: (j['versiAmbangMargin'] as num?)?.toInt() ?? 0,
       );
@@ -717,6 +730,66 @@ double faktorSatuanKeStok(String satuanResep, String unit) {
 /// stoknya.
 double faktorResepKeStok(Ingredient b) => faktorSatuanKeStok(b.satuanResep, b.unit);
 
+/// Takaran resep satu porsi kelihatan janggal? (v0.62.2,
+/// akar HPP Laba Rugi klien meledak Rp8.797.675 untuk
+/// 25 porsi): takaran bahan kg/liter yang sesudah
+/// konversi mencapai 1 kg/liter atau lebih per porsi —
+/// pola klasik satuan resep masih kg padahal maksudnya
+/// gram (Creamer qty 5 satuanResep kg = 5 kg per gelas
+/// × Rp70.000 = Rp350.000/porsi). Takaran seperti ini
+/// TIDAK ikut dihitung HPP dan diperingatkan supaya
+/// pemilik membetulkan satuan resepnya sendiri; aplikasi
+/// tidak mengubah resep diam-diam.
+bool takaranResepJanggal(Ingredient b, double qty) {
+  if (qty <= 0) return false;
+  final unit = b.unit.trim().toLowerCase();
+  if (unit != 'kg' && unit != 'liter') return false;
+  return qty * faktorResepKeStok(b) >= 1;
+}
+
+/// Masalah resep satu menu untuk catatan laporan
+/// (v0.62.2): berapa baris resep yang takarannya janggal
+/// ([takaranResepJanggal]) dan berapa yang bahannya sudah
+/// terhapus dari daftar bahan. Dua-duanya tidak ikut
+/// dihitung HPP — laporan menyebutnya terus terang,
+/// bukan mengarang harga. Bundle memeriksa komponennya.
+({int janggal, int bahanHilang}) masalahResepMenu(
+  MenuItem m,
+  List<MenuItem> semuaMenu,
+  List<Ingredient> bahan, {
+  String? namaVarian,
+}) {
+  final perId = {for (final b in bahan) b.id: b};
+  var janggal = 0;
+  var hilang = 0;
+  void periksa(List<RecipeLine> resep) {
+    for (final r in resep) {
+      if (r.qty <= 0) continue;
+      final b = perId[r.ingredientId];
+      if (b == null) {
+        hilang++;
+      } else if (takaranResepJanggal(b, r.qty)) {
+        janggal++;
+      }
+    }
+  }
+
+  if (m.isBundle) {
+    for (final b in m.bundle) {
+      final komponen = semuaMenu.where((x) => x.id == b.menuId);
+      if (komponen.isEmpty) {
+        hilang++;
+        continue;
+      }
+      final k = komponen.first;
+      periksa(k.bervarian ? k.varian.first.resep : k.recipe);
+    }
+  } else {
+    periksa(m.resepEfektif(namaVarian));
+  }
+  return (janggal: janggal, bahanHilang: hilang);
+}
+
 /// Pilihan satuan resep yang masuk akal untuk satuan stok
 /// ini: kg → [kg, gram], liter → [liter, ml], lainnya
 /// kosong (resep ditulis dalam satuan stoknya langsung).
@@ -846,8 +919,35 @@ Map<String, int> petaHargaEfektif(List<Ingredient> ingredients, List<MutasiStok>
 int hppBahanMenu(MenuItem m, List<MenuItem> semuaMenu, List<Ingredient> bahan, {String? namaVarian, List<MutasiStok> mutasi = const []}) {
   final kebutuhan = kebutuhanBahan(m, semuaMenu, ingredients: bahan, namaVarian: namaVarian);
   final harga = petaHargaEfektif(bahan, mutasi);
+  final perId = {for (final b in bahan) b.id: b};
+  // Baris resep bertakaran janggal (v0.62.2) tidak ikut
+  // dihitung: 5 kg creamer per gelas membuat HPP meledak
+  // jutaan dan laba rugi tidak bisa dipercaya. Baris itu
+  // disebut di catatan laporan ([masalahResepMenu])
+  // supaya pemilik membetulkan satuan resepnya; bahan
+  // yang sudah terhapus juga menyumbang 0 di sini dan
+  // disebut belum terhitung, bukan harga karangan.
+  final idJanggal = <String>{};
+  void tandaiJanggal(List<RecipeLine> resep) {
+    for (final r in resep) {
+      final b = perId[r.ingredientId];
+      if (b != null && takaranResepJanggal(b, r.qty)) idJanggal.add(r.ingredientId);
+    }
+  }
+
+  if (m.isBundle) {
+    for (final b in m.bundle) {
+      final komponen = semuaMenu.where((x) => x.id == b.menuId);
+      if (komponen.isEmpty) continue;
+      final k = komponen.first;
+      tandaiJanggal(k.bervarian ? k.varian.first.resep : k.recipe);
+    }
+  } else {
+    tandaiJanggal(m.resepEfektif(namaVarian));
+  }
   var total = 0;
   kebutuhan.forEach((idBahan, qty) {
+    if (idJanggal.contains(idBahan)) return;
     final h = harga[idBahan];
     if (h != null) total += (qty * h).round();
   });
@@ -1489,12 +1589,75 @@ Map<String, double> kebutuhanKembaliReset(List<TxRecord> daftar, List<MenuItem> 
     for (final l in tx.lines) {
       final menu = menus.where((m) => m.name == l.nama).firstOrNull;
       if (menu == null) continue;
-      kebutuhanBahan(menu, menus, ingredients: ingredients, namaVarian: namaVarianDariTeks(l.keterangan)).forEach((idBahan, qty) {
+      final namaVarian = namaVarianDariTeks(l.keterangan);
+      // Takaran janggal (v0.62.2) tidak dikembalikan:
+      // checkout-nya sendiri memotong angka yang salah
+      // satuan, mengembalikannya menggandakan kesalahan.
+      final perId = {for (final b in ingredients) b.id: b};
+      final idJanggal = <String>{
+        for (final r in menu.resepEfektif(namaVarian))
+          if (perId[r.ingredientId] != null && takaranResepJanggal(perId[r.ingredientId]!, r.qty)) r.ingredientId,
+      };
+      kebutuhanBahan(menu, menus, ingredients: ingredients, namaVarian: namaVarian).forEach((idBahan, qty) {
+        if (idJanggal.contains(idBahan)) return;
         kebutuhan[idBahan] = (kebutuhan[idBahan] ?? 0) + qty * l.qty;
       });
     }
   }
   return kebutuhan;
+}
+
+/// Pratinjau Reset Stok (v0.62.2, permintaan klien
+/// 23 Des: "mau input dari awal, tapi nama bahan yang
+/// sudah ada tidak terhapus"): berapa bahan, berapa yang
+/// stoknya akan dinolkan, dan total nilai stok itu
+/// (harga efektif yang sama dengan laporan lain).
+({int jumlahBahan, int bahanBerstok, int totalNilai, List<Ingredient> daftar}) ringkasResetStok(
+  List<Ingredient> ingredients,
+  List<MutasiStok> mutasi,
+) {
+  final daftar = [for (final i in ingredients) if (i.stock != 0) i]
+    ..sort((a, b) => a.name.compareTo(b.name));
+  var nilai = 0;
+  for (final i in daftar) {
+    nilai += (i.stock * hargaBahanEfektif(i, mutasi)).round();
+  }
+  return (
+    jumlahBahan: ingredients.length,
+    bahanBerstok: daftar.length,
+    totalNilai: nilai,
+    daftar: daftar,
+  );
+}
+
+/// Mutasi penol stok untuk Reset Stok (v0.62.2): satu
+/// mutasi jenis 'reset-stok' per bahan berstok, jumlahnya
+/// delta menuju 0 (stok minus dinolkan ke atas),
+/// stokSesudah 0, alasan jelas. Nama bahan, satuan,
+/// harga, dan batas minimum TIDAK disentuh — fungsi ini
+/// murni membuat mutasinya; shell menolkan stok +
+/// mencatat mutasi ini, dan gabungan delta mutasi
+/// (v0.62.0) membuat perangkat lain ikut nol tanpa
+/// menghidupkan stok lama. Riwayat mutasi lama tetap ada;
+/// harga rata-rata kloter tetap dari kloter berharga
+/// yang tercatat (kloter baru sesudah reset masuk
+/// hitungan seperti biasa).
+List<MutasiStok> mutasiResetStok(List<Ingredient> ingredients, {DateTime? waktu}) {
+  final cap = waktu ?? DateTime.now();
+  return [
+    for (final i in ingredients)
+      if (i.stock != 0)
+        MutasiStok(
+          ingredientId: i.id,
+          namaBahan: i.name,
+          jenis: 'reset-stok',
+          jumlah: -i.stock,
+          stokSesudah: 0,
+          satuan: i.unit,
+          catatan: 'Reset stok — mulai dari awal',
+          waktu: cap,
+        ),
+  ];
 }
 
 // ---------- Margin per menu (Laporan Margin Tipis, v0.15.0) ----------
@@ -2411,6 +2574,8 @@ class HasilLabaRugi {
     this.pendapatanLain = 0,
     this.biayaBahan = 0,
     this.biayaOperasional = 0,
+    this.barisTakaranJanggal = 0,
+    this.barisBahanHilang = 0,
   });
 
   final int pendapatan;
@@ -2431,6 +2596,17 @@ class HasilLabaRugi {
   final List<(String, int)> rincianBiaya;
   final int barisTakDikenal;
   final bool adaTxTanpaRincian;
+
+  /// Baris transaksi yang resepnya memuat takaran janggal
+  /// (≥1 kg/liter per porsi, v0.62.2) — takaran itu tidak
+  /// ikut dihitung HPP, layar memperingatkan supaya
+  /// satuan resepnya dibetulkan pemilik.
+  final int barisTakaranJanggal;
+
+  /// Baris transaksi yang resepnya menunjuk bahan yang
+  /// sudah terhapus (v0.62.2) — modalnya belum terhitung
+  /// penuh, disebut terus terang di catatan laporan.
+  final int barisBahanHilang;
 
   int get labaKotor => pendapatan - hpp;
   int get labaBersih => labaKotor + pendapatanLain - totalBiaya;
@@ -2473,6 +2649,8 @@ HasilLabaRugi hitungLabaRugi({
   var jumlahTx = 0;
   var hpp = 0;
   var takDikenal = 0;
+  var takaranJanggal = 0;
+  var bahanHilang = 0;
   var adaTxLama = false;
   for (final t in transactions) {
     if (t.status != 'Lunas' || !diCabang(t.branchId) || !diRentang(t.at)) continue;
@@ -2494,6 +2672,9 @@ HasilLabaRugi hitungLabaRugi({
         takDikenal++;
         continue;
       }
+      final masalah = masalahResepMenu(m, menus, ingredients, namaVarian: namaVarian);
+      if (masalah.janggal > 0) takaranJanggal++;
+      if (masalah.bahanHilang > 0) bahanHilang++;
       hpp += hppMenu(m, menus, ingredients, namaVarian: namaVarian, mutasi: mutasi) * l.qty;
     }
   }
@@ -2531,6 +2712,8 @@ HasilLabaRugi hitungLabaRugi({
     pendapatanLain: pendapatanLain,
     biayaBahan: biayaBahan,
     biayaOperasional: biayaOperasional,
+    barisTakaranJanggal: takaranJanggal,
+    barisBahanHilang: bahanHilang,
   );
 }
 

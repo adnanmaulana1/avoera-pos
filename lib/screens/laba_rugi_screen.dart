@@ -91,6 +91,47 @@ class _LabaRugiScreenState extends State<LabaRugiScreen> {
     }
   }
 
+  /// Buka lembar edit/hapus pengeluaran dari baris
+  /// kategori Laba Rugi (v0.62.2) — lembar dan sumber
+  /// data yang sama persis dengan Pemasukan & Pengeluaran.
+  Future<void> _bukaPengeluaranKategori(String kategori, List<Pengeluaran> biayaPeriode) async {
+    final daftar = biayaPeriode.where((e) => e.kategori == kategori).toList();
+    if (daftar.isEmpty) return;
+    Pengeluaran? dipilih = daftar.length == 1 ? daftar.single : null;
+    dipilih ??= await showModalBottomSheet<Pengeluaran>(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            children: [
+              Text('Pengeluaran $kategori', style: AppText.title.copyWith(color: AppColors.ink)),
+              const SizedBox(height: AppSpacing.sm),
+              Text('Pilih yang mau diubah atau dihapus.', style: AppText.small.copyWith(color: AppColors.muted)),
+              const SizedBox(height: AppSpacing.md),
+              for (final e in daftar)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(e.keterangan.isEmpty ? e.kategori : e.keterangan),
+                  subtitle: Text(_tgl(e.tanggal)),
+                  trailing: Text(rupiah(e.jumlah), style: AppText.body.copyWith(fontWeight: FontWeight.w700)),
+                  onTap: () => Navigator.of(ctx).pop(e),
+                ),
+            ],
+          ),
+        ),
+      );
+    if (dipilih == null || !mounted) return;
+    await showPengeluaranSheet(
+      context,
+      awal: dipilih,
+      branchId: widget.branchId,
+      onSimpan: widget.onEditExpense,
+      onHapus: widget.onDeleteExpense,
+    );
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final (dari, sampai, labelPeriode) = _periode;
@@ -203,7 +244,7 @@ class _LabaRugiScreenState extends State<LabaRugiScreen> {
               ],
             ),
           ),
-          if (hasil.barisTakDikenal > 0 || hasil.adaTxTanpaRincian) ...[
+          if (hasil.barisTakDikenal > 0 || hasil.adaTxTanpaRincian || hasil.barisTakaranJanggal > 0 || hasil.barisBahanHilang > 0) ...[
             const SizedBox(height: AppSpacing.md),
             Container(
               padding: const EdgeInsets.all(AppSpacing.md),
@@ -219,7 +260,14 @@ class _LabaRugiScreenState extends State<LabaRugiScreen> {
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(
-                      'Sebagian modal bahan belum bisa dihitung${hasil.barisTakDikenal > 0 ? ' (${hasil.barisTakDikenal} baris: menu tanpa resep / sudah dihapus)' : ''}${hasil.adaTxTanpaRincian ? ' (ada transaksi lama tanpa rincian item)' : ''} — laba sebenarnya bisa lebih kecil. Lengkapi resep menu supaya hitungan penuh.',
+                      [
+                        if (hasil.barisTakaranJanggal > 0)
+                          'Takaran resep ${hasil.barisTakaranJanggal} baris kelihatan janggal (1 kg/liter atau lebih per porsi — biasanya satuan resepnya masih kg padahal maksudnya gram). Takaran itu tidak ikut dihitung HPP supaya angkanya tidak meledak; periksa satuan resep bahan itu di editor resep.',
+                        if (hasil.barisBahanHilang > 0)
+                          'Resep ${hasil.barisBahanHilang} baris menunjuk bahan yang sudah terhapus — modalnya belum terhitung penuh.',
+                        if (hasil.barisTakDikenal > 0 || hasil.adaTxTanpaRincian)
+                          'Sebagian modal bahan belum bisa dihitung${hasil.barisTakDikenal > 0 ? ' (${hasil.barisTakDikenal} baris: menu tanpa resep / sudah dihapus)' : ''}${hasil.adaTxTanpaRincian ? ' (ada transaksi lama tanpa rincian item)' : ''} — laba sebenarnya bisa lebih kecil. Lengkapi resep menu supaya hitungan penuh.',
+                      ].join(' '),
                       style: AppText.small.copyWith(color: AppColors.ink),
                     ),
                   ),
@@ -242,11 +290,34 @@ class _LabaRugiScreenState extends State<LabaRugiScreen> {
                 children: [
                   for (var i = 0; i < hasil.rincianBiaya.length; i++) ...[
                     if (i > 0) const _GarisTipis(),
-                    _BarisLaba(label: hasil.rincianBiaya[i].$1, nilai: hasil.rincianBiaya[i].$2),
+                    // Baris kategori bisa diketuk (v0.62.2,
+                    // laporan klien: pengeluaran di Laba Rugi
+                    // "tidak bisa terhapus" — baris inilah
+                    // yang mereka lingkari). Satu pengeluaran
+                    // di kategori itu → langsung lembar
+                    // edit/hapus yang sama dengan Pemasukan &
+                    // Pengeluaran; lebih dari satu → pilih
+                    // dulu dari daftarnya.
+                    InkWell(
+                      onTap: () => _bukaPengeluaranKategori(hasil.rincianBiaya[i].$1, biayaPeriode),
+                      child: Row(
+                        children: [
+                          Expanded(child: _BarisLaba(label: hasil.rincianBiaya[i].$1, nilai: hasil.rincianBiaya[i].$2)),
+                          Icon(Ikon.chevron_right, size: 18, color: AppColors.muted),
+                        ],
+                      ),
+                    ),
                   ],
                 ],
               ),
             ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.md),
+            child: Text(
+              'Ketuk pengeluaran untuk mengubah atau menghapusnya — perubahan langsung tercermin di semua laporan.',
+              style: AppText.caption.copyWith(color: AppColors.muted),
+            ),
+          ),
           if (biayaPeriode.isEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.md),
@@ -278,6 +349,8 @@ class _LabaRugiScreenState extends State<LabaRugiScreen> {
                       ),
                     ),
                     Text(rupiah(e.jumlah), style: AppText.body.copyWith(fontWeight: FontWeight.w700, color: AppColors.ink)),
+                    const SizedBox(width: AppSpacing.xs),
+                    Icon(Ikon.chevron_right, size: 18, color: AppColors.muted),
                   ],
                 ),
               ),

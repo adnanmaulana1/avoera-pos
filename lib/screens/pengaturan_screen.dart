@@ -55,6 +55,7 @@ class PengaturanScreen extends StatelessWidget {
     this.onResetTotal,
     this.onHapusSemuaMenu,
     this.onOpenResetPenjualan,
+    this.onOpenResetStok,
     this.jumlahKasir = 0,
     this.onOpenKelolaKasir,
     this.kodeUsaha = '',
@@ -163,6 +164,12 @@ class PengaturanScreen extends StatelessWidget {
   /// terpasang di Pengaturan penuh Owner/Superadmin —
   /// kasir memakai PengaturanKasirScreen terpisah.
   final VoidCallback? onOpenResetPenjualan;
+
+  /// Reset Stok (v0.62.2, permintaan klien 23 Des 2026):
+  /// nolkan semua stok, nama bahan tetap. Pintu halamannya;
+  /// null = baris tidak tampil. Hanya terpasang di
+  /// Pengaturan penuh Owner/Superadmin.
+  final VoidCallback? onOpenResetStok;
 
   /// Kelola Kasir login PIN (v0.50.0): jumlah akun kasir +
   /// pintunya. Null = baris tidak tampil (konstruksi lama).
@@ -557,7 +564,7 @@ class PengaturanScreen extends StatelessWidget {
             ),
           ),
         ],
-        if (onResetTotal != null || onHapusSemuaMenu != null || onKeluarUsaha != null || onOpenResetPenjualan != null) ...[
+        if (onResetTotal != null || onHapusSemuaMenu != null || onKeluarUsaha != null || onOpenResetPenjualan != null || onOpenResetStok != null) ...[
           const SizedBox(height: AppSpacing.xl),
           const SectionTitle('Zona Berbahaya'),
           const SizedBox(height: AppSpacing.sm),
@@ -623,6 +630,44 @@ class PengaturanScreen extends StatelessWidget {
                             Text('Reset Penjualan', style: AppText.body.copyWith(fontWeight: FontWeight.w600, color: AppColors.danger)),
                             Text(
                               'Hapus transaksi penjualan dalam rentang tanggal pilihan. Stok bahan dari penjualan yang terhapus dikembalikan.',
+                              style: AppText.caption.copyWith(color: AppColors.muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Icon(Ikon.chevron_right, size: 20, color: AppColors.muted),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+          ],
+          if (onOpenResetStok != null) ...[
+            AppCard(
+              padding: EdgeInsets.zero,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                onTap: onOpenResetStok,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.md),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(color: AppColors.danger.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(AppRadius.sm)),
+                        child: Icon(Ikon.restart_alt_outlined, size: 20, color: AppColors.danger),
+                      ),
+                      const SizedBox(width: AppSpacing.lg),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Reset Stok', style: AppText.body.copyWith(fontWeight: FontWeight.w600, color: AppColors.danger)),
+                            Text(
+                              'Nolkan semua stok bahan untuk input dari awal. Nama bahan, satuan, dan harga tetap.',
                               style: AppText.caption.copyWith(color: AppColors.muted),
                             ),
                           ],

@@ -27,6 +27,7 @@ import 'screens/stok_screen.dart';
 import 'screens/opname_screen.dart';
 import 'screens/pengaturan_screen.dart';
 import 'screens/reset_penjualan_screen.dart';
+import 'screens/reset_stok_screen.dart';
 import 'screens/warna_tema_screen.dart';
 import 'screens/resep_screen.dart';
 import 'screens/kelola_menu_screen.dart';
@@ -1182,6 +1183,57 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     return target.length;
   }
 
+  /// Pintu Reset Stok (v0.62.2, permintaan klien 23 Des
+  /// 2026) dari Zona Berbahaya Pengaturan penuh — kasir
+  /// biasa tidak pernah sampai sini, pagar jaring kedua.
+  Future<void> _openResetStok() async {
+    if (_kasirBiasa) return;
+    final dinolkan = await Navigator.of(context).push<int>(
+      MaterialPageRoute(
+        builder: (_) => ResetStokScreen(ingredients: _ingredients, mutasi: _mutasi, onReset: _resetStok),
+      ),
+    );
+    if (!mounted || dinolkan == null || dinolkan == 0) return;
+    tampilToast(
+      context,
+      'Stok $dinolkan bahan dinolkan. Nama bahan tetap, silakan input dari awal.',
+      icon: Ikon.restart_alt_outlined,
+      durasi: const Duration(seconds: 5),
+    );
+  }
+
+  /// Reset Stok (v0.62.2): nolkan stok semua bahan untuk
+  /// input dari awal. Nama, satuan, harga, batas minimum
+  /// TIDAK disentuh; riwayat mutasi lama tetap ada.
+  /// Penolnya tercatat mutasi 'reset-stok' per bahan —
+  /// gabungan delta mutasi membuat perangkat lain ikut
+  /// nol dan tidak menghidupkan stok lama. Mengembalikan
+  /// jumlah bahan yang dinolkan.
+  int _resetStok() {
+    if (_kasirBiasa) return 0;
+    final mutasiBaru = mutasiResetStok(_ingredients);
+    if (mutasiBaru.isEmpty) return 0;
+    final perId = {for (final i in _ingredients) i.id: i};
+    setState(() {
+      for (final m in mutasiBaru) {
+        final ing = perId[m.ingredientId];
+        if (ing == null) continue;
+        ing.stock = 0;
+        _mutasi.insert(0, m);
+        ing.tandaiMutasi(m.id);
+        _stokDikenal[ing.id] = 0;
+      }
+      if (_mutasi.length > 800) _mutasi.removeRange(800, _mutasi.length);
+    });
+    LocalStore.saveMutasi(_mutasi);
+    _extraBerubah();
+    LocalStore.saveIngredients(_ingredients);
+    _tandaiKotor('ingredients');
+    _jadwalkanSinkron();
+    _periksaStokNotifikasi();
+    return mutasiBaru.length;
+  }
+
   void _deleteMenu(MenuItem m) {
     if (m.fotoUrl != null) _antreHapusFoto(pathFotoMenu(_settings.businessKey.trim(), m.id));
     // Penanda hapus menu (v0.62.1): menyebar ke perangkat
@@ -1756,6 +1808,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   void _addExpense(Pengeluaran e) {
+    // Ditambah lagi sesudah pernah dihapus: penanda
+    // hapusnya dicabut lokal (v0.62.2).
+    if (_settings.pengeluaranTerhapus.remove(e.id)) LocalStore.saveSettings(_settings);
     // Cap pencatat dari akun yang sedang login (v0.57.0).
     final tercatat = e.dicatatOleh.isEmpty ? e.salin(dicatatOleh: _kasirLogin?.nama ?? '') : e;
     setState(() => _expenses.insert(0, tercatat));
@@ -1764,6 +1819,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   void _editExpense(Pengeluaran e) {
+    if (_settings.pengeluaranTerhapus.remove(e.id)) LocalStore.saveSettings(_settings);
     setState(() {
       final i = _expenses.indexWhere((x) => x.id == e.id);
       // Pencatat asal tidak diganti edit (v0.57.0) — diambil
@@ -1776,8 +1832,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _deleteExpense(Pengeluaran e) {
     setState(() => _expenses.removeWhere((x) => x.id == e.id));
+    // Penanda hapus dua lapis (v0.62.2): penghapusan
+    // menyebar dan tidak bangkit dari salinan perangkat
+    // lama/basi — Grab Barang klien "ada terus".
+    if (!_settings.pengeluaranTerhapus.contains(e.id)) _settings.pengeluaranTerhapus.add(e.id);
+    LocalStore.saveSettings(_settings);
+    _tandaiKotor('settings');
     LocalStore.saveExpenses(_expenses);
     _extraBerubah();
+    if (mounted) tampilToast(context, 'Pengeluaran ${e.kategori} ${rupiah(e.jumlah)} dihapus.', icon: Ikon.delete_outline);
   }
 
   // ---------- Hutang & Promo: simpan lokal ----------
@@ -3369,6 +3432,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         if (hasil.menuTerhapus.isNotEmpty) {
           _settings.menuTerhapus = {..._settings.menuTerhapus, ...hasil.menuTerhapus}.toList();
         }
+        if (hasil.pengeluaranTerhapus.isNotEmpty) {
+          _settings.pengeluaranTerhapus = {..._settings.pengeluaranTerhapus, ...hasil.pengeluaranTerhapus}.toList();
+        }
         _settings.branches = hasil.branches;
         if (!_settings.branches.any((b) => b.id == _settings.activeBranchId)) {
           _settings.activeBranchId = _settings.branches.first.id;
@@ -3405,6 +3471,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           _settings.bahanTerhapus = {..._settings.bahanTerhapus, ...srvBahanTerhapus}.toList();
           final srvMenuTerhapus = (srv['menuTerhapus'] as List?)?.map((e) => e.toString()) ?? const <String>[];
           _settings.menuTerhapus = {..._settings.menuTerhapus, ...srvMenuTerhapus}.toList();
+          final srvPengeluaranTerhapus = (srv['pengeluaranTerhapus'] as List?)?.map((e) => e.toString()) ?? const <String>[];
+          _settings.pengeluaranTerhapus = {..._settings.pengeluaranTerhapus, ...srvPengeluaranTerhapus}.toList();
           // Cap bagian pengaturan hasil gabungan (v0.62.1)
           // diadopsi apa adanya — sudah yang terbaru dari
           // dua sisi.
@@ -4236,6 +4304,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onResetTotal: _resetTotal,
         onHapusSemuaMenu: _hapusSemuaMenu,
         onOpenResetPenjualan: _openResetPenjualan,
+        onOpenResetStok: _openResetStok,
         jumlahKasir: _kasir.length,
         onOpenKelolaKasir: _openKelolaKasir,
         jumlahPerangkatAktif: _loginPerangkat.where((c) => c.aktif).length,

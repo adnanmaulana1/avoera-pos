@@ -357,6 +357,7 @@ Future<void> showOpnameSheet(
       'opname' => (Ikon.fact_check_outlined, AppColors.ink, 'Opname'),
       'batal' => (Ikon.undo, AppColors.warning, 'Batal/Refund'),
       'reset' => (Ikon.restart_alt_outlined, AppColors.accent, 'Reset Penjualan'),
+      'reset-stok' => (Ikon.restart_alt_outlined, AppColors.danger, 'Reset Stok'),
       _ => (Ikon.edit_outlined, AppColors.muted, 'Ubah Manual'),
     };
 
@@ -401,7 +402,7 @@ class _RiwayatMutasiScreenState extends State<RiwayatMutasiScreen> {
         children: [
           FilterChipRow(
             children: [
-              for (final (kode, label) in [('Semua', 'Semua'), ('masuk', 'Masuk'), ('jual', 'Penjualan'), ('opname', 'Opname'), ('edit', 'Ubah Manual'), ('batal', 'Batal/Refund'), ('reset', 'Reset Penjualan')])
+              for (final (kode, label) in [('Semua', 'Semua'), ('masuk', 'Masuk'), ('jual', 'Penjualan'), ('opname', 'Opname'), ('edit', 'Ubah Manual'), ('batal', 'Batal/Refund'), ('reset', 'Reset Penjualan'), ('reset-stok', 'Reset Stok')])
                 AppChip(label: label, selected: _jenis == kode, onSelected: (_) => setState(() => _jenis = kode)),
             ],
           ),

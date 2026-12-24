@@ -71,9 +71,9 @@ void main() {
   }
 
   group('hitungMarginMenu', () {
-    final bahan = [_bahan(id: 'b1', harga: 3000), _bahan(id: 'b2', nama: 'Susu', harga: 9000), _bahan(id: 'b3', nama: 'Gula', harga: 0)];
+    final bahan = [_bahan(id: 'b1', harga: 3000), _bahan(id: 'b2', nama: 'Susu', harga: 18000), _bahan(id: 'b3', nama: 'Gula', harga: 0)];
     final menuA = _menu(id: 'mA', nama: 'Menu A', hargaJual: 15000, resep: [RecipeLine(ingredientId: 'b1', qty: 0.2)]); // HPP 600 → 96%
-    final menuB = _menu(id: 'mB', nama: 'Menu B', hargaJual: 10000, resep: [RecipeLine(ingredientId: 'b2', qty: 1)]); // HPP 9000 → 10%
+    final menuB = _menu(id: 'mB', nama: 'Menu B', hargaJual: 10000, resep: [RecipeLine(ingredientId: 'b2', qty: 0.5)]); // HPP 9000 → 10% (0,5 kg: takaran ≥1 kg/porsi kini janggal v0.62.2)
     final menuC = _menu(id: 'mC', nama: 'Menu C', hargaJual: 8000); // tanpa resep
     final menuD = _menu(id: 'mD', nama: 'Menu D', hargaJual: 9000, resep: [RecipeLine(ingredientId: 'b3', qty: 1)]); // harga bahan kosong
 
@@ -125,8 +125,8 @@ void main() {
   group('layar laporan baru', () {
     testWidgets('MarginTipisScreen: hero = menu paling tipis + bagian belum terhitung', (tester) async {
       final kini = DateTime.now();
-      final bahan = [_bahan(id: 'b2', nama: 'Susu', harga: 9000)];
-      final menuB = _menu(id: 'mB', nama: 'Menu B', hargaJual: 10000, resep: [RecipeLine(ingredientId: 'b2', qty: 1)]);
+      final bahan = [_bahan(id: 'b2', nama: 'Susu', harga: 18000)];
+      final menuB = _menu(id: 'mB', nama: 'Menu B', hargaJual: 10000, resep: [RecipeLine(ingredientId: 'b2', qty: 0.5)]);
       final menuC = _menu(id: 'mC', nama: 'Menu C', hargaJual: 8000);
       await tester.pumpWidget(bungkus(MarginTipisScreen(
         menus: [menuB, menuC],
